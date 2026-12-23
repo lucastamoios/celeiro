@@ -2740,10 +2740,18 @@ func (s *service) DeleteTag(ctx context.Context, input DeleteTagInput) error {
 // ============================================================================
 
 type GetTransactionTagsInput struct {
-	TransactionID int
+	TransactionID  int
+	OrganizationID int
 }
 
 func (s *service) GetTransactionTags(ctx context.Context, input GetTransactionTagsInput) ([]Tag, error) {
+	if _, err := s.Repository.FetchTransactionByID(ctx, fetchTransactionByIDParams{
+		TransactionID:  input.TransactionID,
+		OrganizationID: input.OrganizationID,
+	}); err != nil {
+		return nil, errors.Wrap(err, "failed to fetch transaction")
+	}
+
 	models, err := s.Repository.FetchTagsByTransactionID(ctx, fetchTagsByTransactionIDParams{
 		TransactionID: input.TransactionID,
 	})
@@ -2755,15 +2763,46 @@ func (s *service) GetTransactionTags(ctx context.Context, input GetTransactionTa
 }
 
 type SetTransactionTagsInput struct {
-	TransactionID int
-	TagIDs        []int
+	TransactionID  int
+	OrganizationID int
+	TagIDs         []int
 }
 
 func (s *service) SetTransactionTags(ctx context.Context, input SetTransactionTagsInput) error {
-	return s.Repository.SetTransactionTags(ctx, setTransactionTagsParams{
-		TransactionID: input.TransactionID,
-		TagIDs:        input.TagIDs,
+	if _, err := s.Repository.FetchTransactionByID(ctx, fetchTransactionByIDParams{
+		TransactionID:  input.TransactionID,
+		OrganizationID: input.OrganizationID,
+	}); err != nil {
+		return errors.Wrap(err, "failed to fetch transaction")
+	}
+	if err := s.ensureTagsInOrganization(ctx, input.TagIDs, input.OrganizationID); err != nil {
+		return err
+	}
+
+	return s.db.Tx(ctx, func(ctx context.Context) error {
+		return s.Repository.SetTransactionTags(ctx, setTransactionTagsParams{
+			TransactionID: input.TransactionID,
+			TagIDs:        input.TagIDs,
+		})
 	})
+}
+
+// ensureTagsInOrganization rejects tags that do not exist in the organization,
+// so a transaction can never reference another organization's tag.
+func (s *service) ensureTagsInOrganization(ctx context.Context, tagIDs []int, organizationID int) error {
+	for _, tagID := range tagIDs {
+		_, err := s.Repository.FetchTagByID(ctx, fetchTagByIDParams{
+			TagID:          tagID,
+			OrganizationID: organizationID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.Wrap(internalerrors.ErrTagNotFound, "tag %d", tagID)
+		}
+		if err != nil {
+			return errors.Wrap(err, "failed to fetch tag")
+		}
+	}
+	return nil
 }
 
 // ============================================================================

@@ -31,6 +31,7 @@ var errorMappings = map[error]ErrorMapping{
 	errors.ErrEmailFormatInvalid:             {Status: http.StatusBadRequest, Code: "EMAIL_FORMAT_INVALID"},
 	errors.ErrCodeRequired:                   {Status: http.StatusBadRequest, Code: "CODE_REQUIRED"},
 	errors.ErrCodeFormatInvalid:              {Status: http.StatusBadRequest, Code: "CODE_FORMAT_INVALID"},
+	errors.ErrInvalidRequestBody:             {Status: http.StatusBadRequest, Code: "INVALID_REQUEST_BODY"},
 	errors.ErrInvalidJSONSyntax:              {Status: http.StatusBadRequest, Code: "INVALID_JSON_SYNTAX"},
 	errors.ErrInvalidJSONType:                {Status: http.StatusBadRequest, Code: "INVALID_JSON_TYPE"},
 	errors.ErrUnauthorized:                   {Status: http.StatusUnauthorized, Code: "UNAUTHORIZED"},
@@ -46,6 +47,7 @@ var errorMappings = map[error]ErrorMapping{
 	errors.ErrPatternRetroactiveUnsupported:  {Status: http.StatusBadRequest, Code: "PATTERN_RETROACTIVE_UNSUPPORTED"},
 	errors.ErrTransactionCategoryRequired:    {Status: http.StatusBadRequest, Code: "TRANSACTION_CATEGORY_REQUIRED"},
 	errors.ErrTransactionDescriptionRequired: {Status: http.StatusBadRequest, Code: "TRANSACTION_DESCRIPTION_REQUIRED"},
+	errors.ErrTagNotFound:                    {Status: http.StatusNotFound, Code: "TAG_NOT_FOUND"},
 }
 
 func NewSuccess[T any](data T, w http.ResponseWriter, status ...int) {

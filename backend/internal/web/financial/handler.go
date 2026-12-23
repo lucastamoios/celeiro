@@ -2606,7 +2606,7 @@ func (h *Handler) DeleteTag(w http.ResponseWriter, r *http.Request) {
 // ============================================================================
 
 func (h *Handler) GetTransactionTags(w http.ResponseWriter, r *http.Request) {
-	_, _, err := h.getSessionInfo(r)
+	_, organizationID, err := h.getSessionInfo(r)
 	if err != nil {
 		responses.NewError(w, errors.ErrUnauthorized)
 		return
@@ -2619,7 +2619,8 @@ func (h *Handler) GetTransactionTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tags, err := h.app.FinancialService.GetTransactionTags(r.Context(), financialApp.GetTransactionTagsInput{
-		TransactionID: transactionID,
+		TransactionID:  transactionID,
+		OrganizationID: organizationID,
 	})
 	if err != nil {
 		responses.NewError(w, err)
@@ -2630,7 +2631,7 @@ func (h *Handler) GetTransactionTags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) SetTransactionTags(w http.ResponseWriter, r *http.Request) {
-	_, _, err := h.getSessionInfo(r)
+	_, organizationID, err := h.getSessionInfo(r)
 	if err != nil {
 		responses.NewError(w, errors.ErrUnauthorized)
 		return
@@ -2652,8 +2653,9 @@ func (h *Handler) SetTransactionTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = h.app.FinancialService.SetTransactionTags(r.Context(), financialApp.SetTransactionTagsInput{
-		TransactionID: transactionID,
-		TagIDs:        req.TagIDs,
+		TransactionID:  transactionID,
+		OrganizationID: organizationID,
+		TagIDs:         req.TagIDs,
 	})
 	if err != nil {
 		responses.NewError(w, err)
