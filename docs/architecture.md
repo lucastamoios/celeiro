@@ -82,7 +82,6 @@ flowchart TB
 | Uncategorized | /financial/transactions/uncategorized | List needing classification |
 | Category Budgets | /financial/budgets/categories/* | CRUD, copy, consolidate |
 | Budget Pacing | /financial/budgets/categories/pacing | Read pacing data for controllable categories |
-| Legacy Budgets | /financial/budgets/* | CRUD with items (deprecated) |
 | Snapshots | /financial/snapshots/* | Historical budget data |
 | Planned Entries | /financial/planned-entries/* | CRUD, match to transactions, dismiss |
 | Patterns | /financial/patterns/* | CRUD, apply retroactively |
@@ -91,6 +90,10 @@ flowchart TB
 | Transaction Tags | /financial/transactions/{id}/tags | Get, set |
 | Income Planning | /financial/income-planning | Report |
 | Amazon Sync | /financial/amazon/sync | Chrome extension sync |
+
+The complete method, parameter, request, response, and security contract is
+[`backend/docs/openapi.yaml`](../backend/docs/openapi.yaml). A test reconciles it
+against the routes registered by Chi.
 
 ## Data Flow: OFX Import
 

@@ -705,9 +705,9 @@ const insertTransactionQuery = `
 	-- financial.insertTransactionQuery
 	INSERT INTO transactions (
 		account_id, category_id, description, original_description, amount, transaction_date, transaction_type,
-		ofx_fitid, ofx_check_number, ofx_memo, raw_ofx_data, notes
+		ofx_fitid, ofx_check_number, ofx_memo, raw_ofx_data, notes, is_classified
 	)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''))
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $2 IS NOT NULL)
 	ON CONFLICT (account_id, ofx_fitid) WHERE ofx_fitid IS NOT NULL
 	DO UPDATE SET
 		-- Note: description is NOT updated on conflict (preserves user edits)
@@ -778,6 +778,7 @@ const modifyTransactionQuery = `
 	-- financial.modifyTransactionQuery
 	UPDATE transactions t
 	SET category_id = COALESCE($3, t.category_id),
+		is_classified = CASE WHEN $3 IS NOT NULL THEN TRUE ELSE t.is_classified END,
 		savings_goal_id = CASE WHEN $4 = -1 THEN NULL ELSE COALESCE($4, t.savings_goal_id) END,
 		description = COALESCE($5, t.description),
 		-- Preserve original_description on first edit (if it's NULL, copy current description)

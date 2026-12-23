@@ -31,3 +31,21 @@ func TestTransactionWriteQueriesAreOrganizationScoped(t *testing.T) {
 		}
 	}
 }
+
+func TestTransactionRepository_ModifyTransaction_SynchronizesClassificationFlag(t *testing.T) {
+	if !strings.Contains(modifyTransactionQuery, "is_classified = CASE") {
+		t.Fatal("modifyTransactionQuery must synchronize is_classified when category_id changes")
+	}
+	if !strings.Contains(modifyTransactionQuery, "WHEN $3 IS NOT NULL THEN TRUE") {
+		t.Fatal("assigning category_id must set is_classified to true")
+	}
+}
+
+func TestTransactionRepository_InsertTransaction_InitializesClassificationFlag(t *testing.T) {
+	if !strings.Contains(insertTransactionQuery, "notes, is_classified") {
+		t.Fatal("insertTransactionQuery must persist is_classified")
+	}
+	if !strings.Contains(insertTransactionQuery, "NULLIF($12, ''), $2 IS NOT NULL") {
+		t.Fatal("insertTransactionQuery must derive is_classified from category_id")
+	}
+}

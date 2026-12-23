@@ -37,6 +37,7 @@ Personal finance management system with Go backend, React frontend, PostgreSQL d
 
 | Topic | Document |
 |-------|----------|
+| **HTTP API and OpenAPI contract** | [api.md](./api.md) |
 | System architecture | [architecture.md](./architecture.md) |
 | Database schema | [database.md](./database.md) |
 | Domain entities | [domains.md](./domains.md) |
@@ -47,6 +48,9 @@ Personal finance management system with Go backend, React frontend, PostgreSQL d
 | Feature specs | [specs/budget-planned-entries/spec.md](./specs/budget-planned-entries/spec.md) |
 | Budget pacing | [budget-pacing.md](./budget-pacing.md) |
 | Planned entry drag & drop | [planned-entry-organization.md](./planned-entry-organization.md) |
+| Requirements: API documentation | [requirements/api-documentation.md](./requirements/api-documentation.md) |
+| Design: API documentation | [design/api-documentation.md](./design/api-documentation.md) |
+| Plan: API documentation | [plans/api-documentation.md](./plans/api-documentation.md) |
 | Requirements: ignored transaction patterns | [requirements/ignored-transaction-patterns.md](./requirements/ignored-transaction-patterns.md) |
 | Design: ignored transaction patterns | [design/ignored-transaction-patterns.md](./design/ignored-transaction-patterns.md) |
 | Plan: ignored transaction patterns | [plans/ignored-transaction-patterns.md](./plans/ignored-transaction-patterns.md) |
@@ -69,8 +73,7 @@ celeiro/
 │       └── migrations/    SQL migrations (Goose)
 ├── frontend/          React 19 + Vite + Tailwind
 ├── backoffice/        Admin panel (React)
-├── docs/              This documentation
-└── openspec/          Change proposals
+└── docs/              Requirements, designs, plans and reference documentation
 ```
 
 ## Development Ports

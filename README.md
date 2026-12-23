@@ -18,6 +18,7 @@
 - **[docs/domains.md](./docs/domains.md)** - Domains and entities guide
 - **[docs/conventions.md](./docs/conventions.md)** - Code conventions and patterns
 - **[docs/auth.md](./docs/auth.md)** - Authentication system
+- **[docs/api.md](./docs/api.md)** - HTTP API guide and OpenAPI contract
 - **[docs/troubleshooting.md](./docs/troubleshooting.md)** - Troubleshooting
 
 ## Project Structure
@@ -41,8 +42,7 @@ celeiro/
 │   │   ├── services/    # API clients
 │   │   └── types/       # TypeScript types
 │   └── public/
-├── docs/                # Documentation
-└── openspec/            # OpenSpec specifications (changes in openspec/changes/)
+└── docs/                # Requirements, designs, plans, and reference documentation
 ```
 
 ## Quick Start
@@ -82,7 +82,7 @@ See **[docs/database.md](./docs/database.md)** for the full schema.
 
 ## Development
 
-**Workflow:** OpenSpec (proposal/change) → Implementation → Review
+**Workflow:** Requirements → Design → Plan → TDD implementation → Review
 
 ```bash
 # Main commands
@@ -112,7 +112,7 @@ See **[backend/STARTUP-GUIDE.md](./backend/STARTUP-GUIDE.md)** for the backend g
 **Frontend:** React 18, TypeScript, Tailwind CSS, Vite
 **Auth:** Passwordless (magic codes via email)
 **DevOps:** Docker, GitHub Actions
-**AI Tools:** OpenSpec, Claude Code
+**AI Tools:** Claude Code and Codex
 
 See **[docs/conventions.md](./docs/conventions.md)** for code conventions.
 See **[docs/auth.md](./docs/auth.md)** for the auth system.
@@ -139,7 +139,7 @@ See **[docs/setup.md#troubleshooting](./docs/setup.md#troubleshooting)** for mor
 
 ## Contributing
 
-1. Create a specification in OpenSpec
+1. Record requirements and design decisions under `docs/`
 2. Implement following [docs/conventions.md](./docs/conventions.md)
 3. Ensure tests pass
 4. Create a PR with a clear description
