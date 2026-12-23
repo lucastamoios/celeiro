@@ -15,6 +15,7 @@ type AccountsHandler interface {
 	AccountsAuthHandler
 	OrganizationHandler
 	BackofficeHandler
+	APITokensHandler
 }
 
 type handler struct {

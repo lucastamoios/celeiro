@@ -48,6 +48,7 @@ type Service interface {
 
 	AccountsSession
 	AccountsAuth
+	AccountsAPITokens
 }
 
 type service struct {

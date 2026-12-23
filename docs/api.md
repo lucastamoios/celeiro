@@ -47,6 +47,27 @@ X-Active-Organization: <organization-id>
 
 O cabeçalho seleciona o contexto organizacional; ele não concede acesso por si próprio. O middleware confirma que a sessão pertence à organização indicada.
 
+### Tokens de API para agentes
+
+Um token de API substitui o token de sessão nas rotas `/financial/*`. Ele fica
+preso a uma organização, tem escopos e pode ser revogado sem encerrar sessões.
+
+```bash
+curl -sS -X POST http://localhost:9090/accounts/api-tokens \
+  -H 'Authorization: Bearer <session-token>' \
+  -H 'X-Active-Organization: <organization-id>' \
+  -H 'Content-Type: application/json' \
+  --data '{"name":"Muse","scopes":["financial:read","financial:write"]}'
+```
+
+- O campo `token` aparece somente nessa resposta. O banco guarda apenas o hash.
+- `GET` exige `financial:read`; os demais métodos exigem `financial:write`. Um
+  escopo não inclui o outro.
+- Fora de `/financial/*`, o token recebe 403 `API_TOKEN_ROUTE_FORBIDDEN`. Assim,
+  um token não consegue criar nem revogar tokens.
+- O token deixa de funcionar quando é revogado ou quando o usuário sai da organização.
+- `GET /accounts/api-tokens` lista os tokens ativos e `DELETE /accounts/api-tokens/{id}` revoga.
+
 ### Exemplo: login com senha
 
 ```bash

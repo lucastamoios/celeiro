@@ -44,6 +44,13 @@ type Repository interface {
 	FetchSystemInviteByToken(ctx context.Context, params fetchSystemInviteByTokenParams) (SystemInviteModel, error)
 	FetchPendingSystemInvites(ctx context.Context) ([]SystemInviteModel, error)
 	ModifySystemInviteAccepted(ctx context.Context, params modifySystemInviteAcceptedParams) error
+
+	// API Tokens
+	InsertAPIToken(ctx context.Context, params insertAPITokenParams) (APITokenModel, error)
+	FetchAPITokens(ctx context.Context, params fetchAPITokensParams) ([]APITokenModel, error)
+	FetchAPITokenByHash(ctx context.Context, params fetchAPITokenByHashParams) (APITokenModel, error)
+	TouchAPIToken(ctx context.Context, params touchAPITokenParams) error
+	RevokeAPIToken(ctx context.Context, params revokeAPITokenParams) error
 }
 
 type repository struct {

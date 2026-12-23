@@ -6,7 +6,7 @@
 
 | Domain | Tables |
 |--------|--------|
-| Auth | `users`, `organizations`, `user_organizations`, `roles` |
+| Auth | `users`, `organizations`, `user_organizations`, `roles`, `api_tokens` |
 | Accounts | `accounts` |
 | Transactions | `transactions`, `transaction_tags` |
 | Categories | `categories` (includes `is_controllable`) |
@@ -60,6 +60,7 @@ erDiagram
 | roles | Role definitions | role_name (PK) |
 | permissions | Permission definitions | permission (PK) |
 | role_permissions | Role-permission mapping | role_name, permission |
+| api_tokens | Agent tokens bound to one organization | token_hash (unique), scopes, last_used_at, revoked_at |
 
 ### Invitations
 

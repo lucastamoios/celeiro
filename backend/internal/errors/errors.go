@@ -33,6 +33,12 @@ var (
 	ErrTransactionCategoryRequired    = pkgerrors.New("transaction has no category")
 	ErrTransactionDescriptionRequired = pkgerrors.New("transaction has no usable description")
 
+	// API token errors
+	ErrAPITokenNotFound         = pkgerrors.New("API token not found")
+	ErrAPITokenRouteForbidden   = pkgerrors.New("API tokens are only accepted on financial routes")
+	ErrInsufficientScope        = pkgerrors.New("API token does not have the required scope")
+	ErrOrganizationAccessDenied = pkgerrors.New("organization access denied")
+
 	ErrTagNotFound          = pkgerrors.New("tag not found")
 	ErrCategoryNotFound     = pkgerrors.New("category not found")
 	ErrCategoryTypeMismatch = pkgerrors.New("category type does not match transaction type")

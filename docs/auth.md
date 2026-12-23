@@ -72,7 +72,7 @@ Users can be invited to existing organizations:
 
 | Header | Purpose |
 |--------|---------|
-| `Authorization: Bearer <token>` | Session authentication |
+| `Authorization: Bearer <token>` | Session token, or an API token on `/financial/*` (see [api.md](./api.md)) |
 | `X-Active-Organization: <id>` | Required for /financial/* endpoints |
 
 ## Session Storage
@@ -92,5 +92,6 @@ Sessions are stored in Redis with:
 | Token generation | Cryptographically random UUID |
 | Session storage | Redis (not in JWT payload) |
 | HTTPS | Required in production |
+| API tokens | 256 random bits, stored as SHA-256, scoped, revocable, accepted only on `/financial/*` |
 | Organization isolation | All queries scoped by org_id |
 | Invite expiration | 7 days, single use |

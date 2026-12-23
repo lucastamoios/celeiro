@@ -65,6 +65,15 @@ paths:
   /accounts/password/:
     post:
       {tags: [Accounts], operationId: setPassword, summary: Define ou altera a senha, security: *protectedSecurity, requestBody: {$ref: '#/components/requestBodies/SetPassword'}, responses: {'200': {$ref: '#/components/responses/Message'}, default: {$ref: '#/components/responses/Error'}}}
+  /accounts/api-tokens:
+    get:
+      {tags: [Accounts], operationId: listApiTokens, summary: Lista tokens de API ativos, description: O segredo nunca é retornado., security: *protectedSecurity, responses: {'200': {$ref: '#/components/responses/ApiTokenList'}, default: {$ref: '#/components/responses/Error'}}}
+    post:
+      {tags: [Accounts], operationId: createApiToken, summary: Cria token de API para um agente, description: O campo `token` é retornado somente nesta resposta. Exige sessão de usuário., security: *protectedSecurity, requestBody: {$ref: '#/components/requestBodies/CreateApiToken'}, responses: {'200': {$ref: '#/components/responses/CreatedApiToken'}, default: {$ref: '#/components/responses/Error'}}}
+  /accounts/api-tokens/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      {tags: [Accounts], operationId: revokeApiToken, summary: Revoga token de API, security: *protectedSecurity, responses: {'200': {$ref: '#/components/responses/Message'}, default: {$ref: '#/components/responses/Error'}}}
   /organizations/default:
     post:
       {tags: [Organizations], operationId: setDefaultOrganization, summary: Define organização padrão, security: *protectedSecurity, requestBody: {$ref: '#/components/requestBodies/SetDefaultOrganization'}, responses: {'200': {$ref: '#/components/responses/Message'}, default: {$ref: '#/components/responses/Error'}}}
@@ -342,7 +351,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: session-token
-      description: Token retornado pelas operações de autenticação.
+      description: |
+        Token de sessão retornado pelas operações de autenticação. As rotas `/financial/*`
+        também aceitam um token de API (`celeiro_pat_...`): métodos GET exigem o escopo
+        `financial:read` e os demais exigem `financial:write`.
     activeOrganization:
       type: apiKey
       in: header
@@ -385,6 +397,7 @@ components:
     PasswordAuth: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordAuthRequest'}}}}
     ResetPassword: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResetPasswordRequest'}}}}
     SetPassword: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SetPasswordRequest'}}}}
+    CreateApiToken: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateApiTokenRequest'}}}}
     SetDefaultOrganization: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SetDefaultOrganizationRequest'}}}}
     UpdateOrganization: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateOrganizationRequest'}}}}
     CreateOrganizationInvite: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateOrganizationInviteRequest'}}}}
@@ -422,6 +435,8 @@ components:
     Register: {description: Cadastro aceito, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterResponse'}}}}
     Authentication: {description: Sessão criada, content: {application/json: {schema: {$ref: '#/components/schemas/AuthenticationResponse'}}}}
     SessionInfo: {description: Sessão atual, content: {application/json: {schema: {$ref: '#/components/schemas/SessionInfoResponse'}}}}
+    ApiTokenList: {description: Tokens de API, content: {application/json: {schema: {$ref: '#/components/schemas/ApiTokenListResponse'}}}}
+    CreatedApiToken: {description: Token criado, content: {application/json: {schema: {$ref: '#/components/schemas/CreatedApiTokenResponse'}}}}
     Organization: {description: Organização, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationResponse'}}}}
     OrganizationMemberList: {description: Membros, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationMemberListResponse'}}}}
     OrganizationInvite: {description: Convite, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationInviteResponse'}}}}
@@ -537,6 +552,37 @@ components:
       additionalProperties: false
       required: [new_password]
       properties: {old_password: {type: string, format: password}, new_password: {type: string, format: password, minLength: 8}}
+    ApiTokenScope: {type: string, enum: ['financial:read', 'financial:write']}
+    CreateApiTokenRequest:
+      type: object
+      required: [name, scopes]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        scopes: {type: array, minItems: 1, items: {$ref: '#/components/schemas/ApiTokenScope'}}
+        organization_id: {type: integer, minimum: 1, description: O padrão é a organização ativa.}
+    ApiToken:
+      type: object
+      required: [api_token_id, organization_id, name, scopes, created_at, last_used_at]
+      properties:
+        api_token_id: {type: integer}
+        organization_id: {type: integer}
+        name: {type: string}
+        scopes: {type: array, items: {$ref: '#/components/schemas/ApiTokenScope'}}
+        created_at: {type: string, format: date-time}
+        last_used_at: {type: [string, 'null'], format: date-time, description: Precisão de um minuto.}
+    ApiTokenListResponse:
+      type: object
+      required: [status, data]
+      properties: {status: {type: integer, const: 200}, data: {type: array, items: {$ref: '#/components/schemas/ApiToken'}}}
+    CreatedApiTokenResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status: {type: integer, const: 200}
+        data:
+          allOf:
+            - {$ref: '#/components/schemas/ApiToken'}
+            - {type: object, required: [token], properties: {token: {type: string, examples: [celeiro_pat_...]}}}
     SetDefaultOrganizationRequest:
       type: object
       additionalProperties: false

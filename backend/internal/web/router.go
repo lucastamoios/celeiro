@@ -48,6 +48,11 @@ func NewRouter(application *application.Application, logger logging.Logger, cfg 
 	r.Get("/accounts/me/", mw.RequireSession(ah.Me, []accounts.Permission{}))
 	r.Post("/accounts/password/", mw.RequireSession(ah.SetPassword, []accounts.Permission{}))
 
+	// API tokens (managed only with a user session)
+	r.Get("/accounts/api-tokens", mw.RequireSession(ah.ListAPITokens, []accounts.Permission{}))
+	r.Post("/accounts/api-tokens", mw.RequireSession(ah.CreateAPIToken, []accounts.Permission{}))
+	r.Delete("/accounts/api-tokens/{id}", mw.RequireSession(ah.RevokeAPIToken, []accounts.Permission{}))
+
 	// Organization management
 	r.Post("/organizations/default", mw.RequireSession(ah.SetDefaultOrganization, []accounts.Permission{}))
 	r.Patch("/organizations/{orgId}", mw.RequireSession(ah.UpdateOrganization, []accounts.Permission{}))

@@ -49,6 +49,13 @@ func (m *middleware) Session(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sessionID := m.extractSessionID(r)
 
+		if isAPIToken(sessionID) {
+			if authenticated, ok := m.authenticateAPIToken(w, r, sessionID); ok {
+				next.ServeHTTP(w, authenticated)
+			}
+			return
+		}
+
 		if sessionID != "" {
 			session, err := m.app.AccountsService.LoadSession(r.Context(), accounts.LoadSessionInput{
 				SessionID: sessionID,
