@@ -24,3 +24,9 @@ Thumbs.db
 
 # Database backups
 backup_*.sql
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+graft/
+
+# Personal financial data; this repository is public.
+docs/finance-classification-playbook.md
