@@ -60,6 +60,10 @@ const searchTransactionsQuery = `
 		t.is_ignored,
 		t.needs_review,
 		t.savings_goal_id,
+		t.classified_by,
+		t.suggested_category_id,
+		t.suggested_description,
+		t.suggestion_confidence,
 		t.notes,
 		t.tags
 	FROM transactions t

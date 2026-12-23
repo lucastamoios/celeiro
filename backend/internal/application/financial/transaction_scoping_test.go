@@ -45,7 +45,7 @@ func TestTransactionRepository_InsertTransaction_InitializesClassificationFlag(t
 	if !strings.Contains(insertTransactionQuery, "notes, is_classified") {
 		t.Fatal("insertTransactionQuery must persist is_classified")
 	}
-	if !strings.Contains(insertTransactionQuery, "NULLIF($12, ''), $2 IS NOT NULL") {
+	if !strings.Contains(insertTransactionQuery, "NULLIF($12, ''), $2::int IS NOT NULL") {
 		t.Fatal("insertTransactionQuery must derive is_classified from category_id")
 	}
 }

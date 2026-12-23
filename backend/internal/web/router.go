@@ -104,6 +104,7 @@ func NewRouter(application *application.Application, logger logging.Logger, cfg 
 		r.Post("/transactions/bulk-update", mw.RequireSession(fh.BulkUpdateTransactions, []accounts.Permission{}))
 		r.Get("/transactions/{id}", mw.RequireSession(fh.GetTransaction, []accounts.Permission{}))
 		r.Get("/transactions/uncategorized", mw.RequireSession(fh.ListUncategorizedTransactions, []accounts.Permission{}))
+		r.Get("/transactions/needs-review", mw.RequireSession(fh.ListTransactionsNeedingReview, []accounts.Permission{}))
 		r.Post("/accounts/{accountId}/transactions", mw.RequireSession(fh.CreateTransaction, []accounts.Permission{}))
 		r.Post("/accounts/{accountId}/transactions/import", mw.RequireSession(fh.ImportOFX, []accounts.Permission{}))
 		r.Patch("/accounts/{accountId}/transactions/{transactionId}", mw.RequireSession(fh.UpdateTransaction, []accounts.Permission{}))

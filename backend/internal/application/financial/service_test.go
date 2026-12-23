@@ -2,7 +2,10 @@ package financial
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,6 +24,11 @@ type MockRepository struct {
 
 // Categories
 func (m *MockRepository) FetchCategories(ctx context.Context, params fetchCategoriesParams) ([]CategoryModel, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]CategoryModel), args.Error(1)
+}
+
+func (m *MockRepository) FetchCategoriesByIDs(ctx context.Context, params fetchCategoriesByIDsParams) ([]CategoryModel, error) {
 	args := m.Called(ctx, params)
 	return args.Get(0).([]CategoryModel), args.Error(1)
 }
@@ -123,6 +131,21 @@ func (m *MockRepository) FetchTransactionsForPatternMatching(ctx context.Context
 }
 
 func (m *MockRepository) FetchUncategorizedTransactions(ctx context.Context, params fetchUncategorizedTransactionsParams) ([]TransactionModel, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]TransactionModel), args.Error(1)
+}
+
+func (m *MockRepository) FetchSimilarCategoryDistribution(ctx context.Context, params fetchSimilarCategoryDistributionParams) ([]CategoryDistributionModel, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]CategoryDistributionModel), args.Error(1)
+}
+
+func (m *MockRepository) SetTransactionSimilarityResult(ctx context.Context, params setTransactionSimilarityResultParams) error {
+	args := m.Called(ctx, params)
+	return args.Error(0)
+}
+
+func (m *MockRepository) FetchTransactionsNeedingReview(ctx context.Context, params fetchTransactionsNeedingReviewParams) ([]TransactionModel, error) {
 	args := m.Called(ctx, params)
 	return args.Get(0).([]TransactionModel), args.Error(1)
 }
@@ -441,6 +464,154 @@ func (m *MockRepository) SetSavingsGoalTags(ctx context.Context, params setSavin
 	return args.Error(0)
 }
 
+func TestFinancialService_GenerateSavingsGoalEntries_UsesLastDayOfTargetMonth(t *testing.T) {
+	testCases := []struct {
+		name        string
+		month       int
+		year        int
+		expectedDay int
+	}{
+		{name: "non-leap year February", month: 2, year: 2027, expectedDay: 28},
+		{name: "leap year February", month: 2, year: 2028, expectedDay: 29},
+		{name: "thirty day month", month: 4, year: 2028, expectedDay: 30},
+		{name: "thirty one day month", month: 7, year: 2028, expectedDay: 31},
+		{name: "year end", month: 12, year: 2028, expectedDay: 31},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			mockRepo := new(MockRepository)
+			svc := &service{Repository: mockRepo, system: system.NewSystem()}
+			ctx := context.Background()
+			categoryID := 7
+			monthlyContribution := decimal.NewFromInt(100)
+			goal := SavingsGoalModel{
+				SavingsGoalID:       11,
+				UserID:              10,
+				OrganizationID:      9,
+				CategoryID:          &categoryID,
+				Name:                "Reserva de emergencia",
+				GoalType:            SavingsGoalTypeInvestimento,
+				TargetAmount:        decimal.NewFromInt(1000),
+				InitialAmount:       decimal.Zero,
+				MonthlyContribution: &monthlyContribution,
+			}
+
+			mockRepo.On("FetchSavingsGoals", ctx, mock.Anything).Return([]SavingsGoalModel{goal}, nil)
+			mockRepo.On("FetchPlannedEntries", ctx, mock.Anything).Return([]PlannedEntryModel{}, nil)
+			mockRepo.On("FetchGoalContributions", ctx, mock.Anything).Return([]TransactionModel{}, nil)
+			mockRepo.On("InsertPlannedEntry", ctx, mock.MatchedBy(func(params insertPlannedEntryParams) bool {
+				return params.ExpectedDayStart != nil &&
+					params.ExpectedDayEnd != nil &&
+					*params.ExpectedDayStart == testCase.expectedDay &&
+					*params.ExpectedDayEnd == testCase.expectedDay
+			})).Return(PlannedEntryModel{PlannedEntryID: 21}, nil).Once()
+			mockRepo.On("FetchTagsBySavingsGoalID", ctx, mock.Anything).Return([]TagModel{}, nil)
+
+			err := svc.generateSavingsGoalEntries(ctx, 10, 9, testCase.month, testCase.year)
+
+			assert.NoError(t, err)
+			mockRepo.AssertExpectations(t)
+		})
+	}
+}
+
+func TestFinancialService_GenerateSavingsGoalEntries_SetsLastDayOnExistingEntryWithoutExpectedDay(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{Repository: mockRepo, system: system.NewSystem()}
+	ctx := context.Background()
+	goalID := 11
+	targetMonth := 2
+	targetYear := 2028
+	existingEntry := PlannedEntryModel{
+		PlannedEntryID: 21,
+		SavingsGoalID:  &goalID,
+		TargetMonth:    &targetMonth,
+		TargetYear:     &targetYear,
+	}
+
+	mockRepo.On("FetchSavingsGoals", ctx, mock.Anything).Return([]SavingsGoalModel{}, nil)
+	mockRepo.On("FetchPlannedEntries", ctx, mock.Anything).Return([]PlannedEntryModel{existingEntry}, nil)
+	mockRepo.On("ModifyPlannedEntry", ctx, mock.MatchedBy(func(params modifyPlannedEntryParams) bool {
+		return params.PlannedEntryID == existingEntry.PlannedEntryID &&
+			params.UserID == 10 &&
+			params.OrganizationID == 9 &&
+			params.ExpectedDayStart != nil &&
+			params.ExpectedDayEnd != nil &&
+			*params.ExpectedDayStart == 29 &&
+			*params.ExpectedDayEnd == 29
+	})).Return(existingEntry, nil).Once()
+
+	err := svc.generateSavingsGoalEntries(ctx, 10, 9, targetMonth, targetYear)
+
+	assert.NoError(t, err)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestFinancialService_GenerateSavingsGoalEntries_PreservesManualExpectedDay(t *testing.T) {
+	manualDay := 15
+	testCases := []struct {
+		name  string
+		entry PlannedEntryModel
+	}{
+		{name: "date range", entry: PlannedEntryModel{ExpectedDayStart: &manualDay, ExpectedDayEnd: &manualDay}},
+		{name: "legacy date", entry: PlannedEntryModel{ExpectedDay: &manualDay}},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			mockRepo := new(MockRepository)
+			svc := &service{Repository: mockRepo, system: system.NewSystem()}
+			ctx := context.Background()
+			goalID, categoryID := 11, 7
+			targetMonth, targetYear := 2, 2028
+			entry := testCase.entry
+			entry.PlannedEntryID = 21
+			entry.SavingsGoalID = &goalID
+			entry.TargetMonth = &targetMonth
+			entry.TargetYear = &targetYear
+
+			mockRepo.On("FetchSavingsGoals", ctx, mock.Anything).Return([]SavingsGoalModel{{
+				SavingsGoalID: goalID,
+				CategoryID:    &categoryID,
+			}}, nil).Once()
+			mockRepo.On("FetchPlannedEntries", ctx, mock.Anything).Return([]PlannedEntryModel{entry}, nil).Once()
+
+			err := svc.generateSavingsGoalEntries(ctx, 10, 9, targetMonth, targetYear)
+
+			assert.NoError(t, err)
+			mockRepo.AssertNotCalled(t, "ModifyPlannedEntry", mock.Anything, mock.Anything)
+			mockRepo.AssertNotCalled(t, "InsertPlannedEntry", mock.Anything, mock.Anything)
+			mockRepo.AssertExpectations(t)
+		})
+	}
+}
+
+func TestFinancialService_GenerateSavingsGoalEntries_LeavesUnrelatedEntriesUnchanged(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{Repository: mockRepo, system: system.NewSystem()}
+	ctx := context.Background()
+	goalID := 11
+	targetMonth, targetYear := 2, 2028
+	otherMonth, otherYear := 3, 2027
+	entries := []PlannedEntryModel{
+		{PlannedEntryID: 21, SavingsGoalID: &goalID, TargetMonth: &otherMonth, TargetYear: &targetYear},
+		{PlannedEntryID: 22, SavingsGoalID: &goalID, TargetMonth: &targetMonth, TargetYear: &otherYear},
+		{PlannedEntryID: 23, TargetMonth: &targetMonth, TargetYear: &targetYear},
+		{PlannedEntryID: 24, SavingsGoalID: &goalID},
+	}
+
+	mockRepo.On("FetchSavingsGoals", ctx, mock.Anything).Return([]SavingsGoalModel{}, nil).Once()
+	mockRepo.On("FetchPlannedEntries", ctx, mock.Anything).Return(entries, nil).Once()
+
+	err := svc.generateSavingsGoalEntries(ctx, 10, 9, targetMonth, targetYear)
+
+	assert.NoError(t, err)
+	mockRepo.AssertNotCalled(t, "ModifyPlannedEntry", mock.Anything, mock.Anything)
+	mockRepo.AssertNotCalled(t, "InsertPlannedEntry", mock.Anything, mock.Anything)
+	mockRepo.AssertExpectations(t)
+}
+
 // ============================================================================
 // Service Tests
 // ============================================================================
@@ -715,12 +886,32 @@ func TestFinancialService_ComputePlannedEntryStatus_PastExpectedDayIsPending(t *
 	assert.Equal(t, PlannedEntryStatusPending, status)
 }
 
-// pacingTestSetup wires the four repository calls GetControllableCategoryPacing
-// makes: categories, budgets, transactions, and income budget (for the filter).
+// pacingCategoryTestSetup expects one scoped category batch, never an N+1 lookup.
+func pacingCategoryTestSetup(mockRepo *MockRepository, categories []CategoryModel) {
+	ids := make([]int, 0, len(categories))
+	for _, category := range categories {
+		ids = append(ids, category.CategoryID)
+	}
+	slices.Sort(ids)
+	mockRepo.On("FetchCategoriesByIDs", mock.Anything, fetchCategoriesByIDsParams{
+		CategoryIDs: ids, OrganizationID: 1,
+	}).Return(categories, nil).Once()
+}
+
+// pacingTestSetup wires budget-driven category lookups and the pacing totals.
 func pacingTestSetup(mockRepo *MockRepository, categories []CategoryModel, budgets []CategoryBudgetModel, plannedIncome decimal.Decimal) {
-	mockRepo.On("FetchCategories", mock.Anything, mock.Anything).Return(categories, nil)
+	pacingCategoryTestSetup(mockRepo, categories)
 	mockRepo.On("FetchCategoryBudgets", mock.Anything, mock.Anything).Return(budgets, nil)
-	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.Anything).Return([]TransactionModel{}, nil)
+	controlledIDs := []int{}
+	for _, category := range categories {
+		if category.CategoryType != "income" {
+			controlledIDs = append(controlledIDs, category.CategoryID)
+		}
+	}
+	slices.Sort(controlledIDs)
+	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.MatchedBy(func(params fetchTransactionsByMonthParams) bool {
+		return params.OrganizationID == 1 && slices.Equal(params.CategoryIDs, controlledIDs)
+	})).Return([]TransactionModel{}, nil)
 	mockRepo.On("FetchMatchedTransactionIDs", mock.Anything, mock.Anything).Return([]int{}, nil)
 	mockRepo.On("FetchIncomeBudgetForMonth", mock.Anything, mock.Anything).Return(plannedIncome, nil)
 }
@@ -788,9 +979,7 @@ func TestGetControllableCategoryPacing_IncludesSystemCategories(t *testing.T) {
 	budgets := []CategoryBudgetModel{
 		{CategoryID: 10, ControlledAmount: decimal.NewFromInt(1700)},
 	}
-	mockRepo.On("FetchCategories", mock.Anything, mock.MatchedBy(func(params fetchCategoriesParams) bool {
-		return params.IncludeSystem
-	})).Return(categories, nil)
+	pacingCategoryTestSetup(mockRepo, categories)
 	mockRepo.On("FetchCategoryBudgets", mock.Anything, mock.Anything).Return(budgets, nil)
 	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.Anything).Return([]TransactionModel{}, nil)
 	mockRepo.On("FetchMatchedTransactionIDs", mock.Anything, mock.Anything).Return([]int{}, nil)
@@ -851,7 +1040,7 @@ func TestGetControllableCategoryPacing_ExcludesPlannedSpending(t *testing.T) {
 		{TransactionID: 7, CategoryID: &categoryID, TransactionType: TransactionTypeDebit, Amount: decimal.NewFromInt(250)}, // matched to a planned entry
 		{TransactionID: 8, CategoryID: &categoryID, TransactionType: TransactionTypeDebit, Amount: decimal.NewFromInt(100)}, // unplanned
 	}
-	mockRepo.On("FetchCategories", mock.Anything, mock.Anything).Return(categories, nil)
+	pacingCategoryTestSetup(mockRepo, categories)
 	mockRepo.On("FetchCategoryBudgets", mock.Anything, mock.Anything).Return(budgets, nil)
 	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.Anything).Return(transactions, nil)
 	mockRepo.On("FetchMatchedTransactionIDs", mock.Anything, mock.Anything).Return([]int{7}, nil)
@@ -885,7 +1074,7 @@ func TestGetControllableCategoryPacing_UsesBudgetGranularityForExpectedSpend(t *
 	transactions := []TransactionModel{
 		{TransactionID: 8, CategoryID: &categoryID, TransactionType: TransactionTypeDebit, Amount: decimal.NewFromInt(200)},
 	}
-	mockRepo.On("FetchCategories", mock.Anything, mock.Anything).Return(categories, nil)
+	pacingCategoryTestSetup(mockRepo, categories)
 	mockRepo.On("FetchCategoryBudgets", mock.Anything, mock.Anything).Return(budgets, nil)
 	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.Anything).Return(transactions, nil)
 	mockRepo.On("FetchMatchedTransactionIDs", mock.Anything, mock.Anything).Return([]int{}, nil)
@@ -928,13 +1117,13 @@ func TestGetControllableCategoryPacing_DerivesGranularityFromPreviousMonth(t *te
 		{TransactionID: 4, CategoryID: &categoryID, TransactionType: TransactionTypeDebit, Amount: decimal.NewFromInt(80)},
 		{TransactionID: 5, CategoryID: &categoryID, TransactionType: TransactionTypeDebit, Amount: decimal.NewFromInt(90)},
 	}
-	mockRepo.On("FetchCategories", mock.Anything, mock.Anything).Return(categories, nil)
+	pacingCategoryTestSetup(mockRepo, categories)
 	mockRepo.On("FetchCategoryBudgets", mock.Anything, mock.Anything).Return(budgets, nil)
 	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.MatchedBy(func(params fetchTransactionsByMonthParams) bool {
-		return params.Month == 6 && params.Year == 2026
+		return params.Month == 6 && params.Year == 2026 && slices.Equal(params.CategoryIDs, []int{categoryID})
 	})).Return(currentTransactions, nil)
 	mockRepo.On("FetchTransactionsByMonth", mock.Anything, mock.MatchedBy(func(params fetchTransactionsByMonthParams) bool {
-		return params.Month == 5 && params.Year == 2026
+		return params.Month == 5 && params.Year == 2026 && slices.Equal(params.CategoryIDs, []int{categoryID})
 	})).Return(previousTransactions, nil)
 	mockRepo.On("FetchMatchedTransactionIDs", mock.Anything, mock.Anything).Return([]int{}, nil)
 	mockRepo.On("FetchIncomeBudgetForMonth", mock.Anything, mock.Anything).Return(decimal.Zero, nil)
@@ -1039,5 +1228,290 @@ func TestCreateSavingsGoal_ReturnsNameExistsForOpenGoalNameConflict(t *testing.T
 	})
 
 	assert.ErrorIs(t, err, internalerrors.ErrSavingsGoalNameExists)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestDeletePlannedEntry_Success(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+
+	mockRepo.On("RemovePlannedEntry", ctx, removePlannedEntryParams{
+		PlannedEntryID: 42,
+		UserID:         1,
+		OrganizationID: 1,
+	}).Return(nil)
+
+	err := svc.DeletePlannedEntry(ctx, DeletePlannedEntryInput{
+		PlannedEntryID: 42,
+		UserID:         1,
+		OrganizationID: 1,
+	})
+
+	assert.NoError(t, err)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestDeletePlannedEntry_RepositoryError(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+
+	mockRepo.On("RemovePlannedEntry", ctx, removePlannedEntryParams{
+		PlannedEntryID: 99,
+		UserID:         1,
+		OrganizationID: 1,
+	}).Return(fmt.Errorf("entry not found"))
+
+	err := svc.DeletePlannedEntry(ctx, DeletePlannedEntryInput{
+		PlannedEntryID: 99,
+		UserID:         1,
+		OrganizationID: 1,
+	})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to delete planned entry")
+	mockRepo.AssertExpectations(t)
+}
+
+func TestDeletePlannedEntry_NotFound(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+
+	mockRepo.On("RemovePlannedEntry", ctx, removePlannedEntryParams{
+		PlannedEntryID: 999,
+		UserID:         1,
+		OrganizationID: 1,
+	}).Return(sql.ErrNoRows)
+
+	err := svc.DeletePlannedEntry(ctx, DeletePlannedEntryInput{
+		PlannedEntryID: 999,
+		UserID:         1,
+		OrganizationID: 1,
+	})
+
+	assert.Error(t, err)
+	assert.Equal(t, ErrPlannedEntryNotFound, err)
+	mockRepo.AssertExpectations(t)
+}
+
+// ============================================================================
+// Similarity Classification Tests
+// ============================================================================
+
+func TestSuggestCategoryForTransaction_Unambiguous_HighConfidence(t *testing.T) {
+	// When a description maps to exactly 1 category with high score,
+	// it should auto-classify.
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+	desc := "PAG*JoseDaSilva"
+
+	suggestedDesc := "José - Mercado"
+	mockRepo.On("FetchSimilarCategoryDistribution", ctx, mock.MatchedBy(func(p fetchSimilarCategoryDistributionParams) bool {
+		return p.OriginalDescription == desc && p.OrganizationID == 1 && p.LookbackMonths == 3
+	})).Return([]CategoryDistributionModel{
+		{CategoryID: 10, SuggestedDescription: &suggestedDesc, AvgSimilarity: 0.85, Frequency: 5, Score: 1.52},
+	}, nil)
+
+	result, err := svc.SuggestCategoryForTransaction(ctx, SuggestCategoryInput{
+		OriginalDescription: desc,
+		OrganizationID:      1,
+	})
+
+	assert.NoError(t, err)
+	assert.NotNil(t, result.CategoryID)
+	assert.Equal(t, 10, *result.CategoryID)
+	assert.NotNil(t, result.SuggestedDescription)
+	assert.Equal(t, "José - Mercado", *result.SuggestedDescription)
+	assert.False(t, result.IsAmbiguous)
+	assert.Greater(t, result.Confidence, 0.0)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestSuggestCategoryForTransaction_Ambiguous_MultipleCategories(t *testing.T) {
+	// When a description maps to 2+ categories (e.g., Amazon),
+	// it should mark as ambiguous and only suggest, never auto-classify.
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+	desc := "AMZN MKTP US*AB1234"
+
+	mockRepo.On("FetchSimilarCategoryDistribution", ctx, mock.MatchedBy(func(p fetchSimilarCategoryDistributionParams) bool {
+		return p.OriginalDescription == desc && p.OrganizationID == 1
+	})).Return([]CategoryDistributionModel{
+		{CategoryID: 10, AvgSimilarity: 0.82, Frequency: 8, Score: 1.80}, // Electronics
+		{CategoryID: 20, AvgSimilarity: 0.80, Frequency: 4, Score: 1.28}, // Groceries
+		{CategoryID: 30, AvgSimilarity: 0.78, Frequency: 2, Score: 0.86}, // Household
+	}, nil)
+
+	result, err := svc.SuggestCategoryForTransaction(ctx, SuggestCategoryInput{
+		OriginalDescription: desc,
+		OrganizationID:      1,
+	})
+
+	assert.NoError(t, err)
+	assert.True(t, result.IsAmbiguous)
+	// Should still return the best suggestion even when ambiguous
+	assert.NotNil(t, result.CategoryID)
+	assert.Equal(t, 10, *result.CategoryID) // Highest score
+	mockRepo.AssertExpectations(t)
+}
+
+func TestSuggestCategoryForTransaction_NoHistory(t *testing.T) {
+	// When there are no similar transactions at all,
+	// it should return nil category (unknown).
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+	desc := "COMPLETELY NEW MERCHANT"
+
+	mockRepo.On("FetchSimilarCategoryDistribution", ctx, mock.MatchedBy(func(p fetchSimilarCategoryDistributionParams) bool {
+		return p.OriginalDescription == desc
+	})).Return([]CategoryDistributionModel{}, nil)
+
+	result, err := svc.SuggestCategoryForTransaction(ctx, SuggestCategoryInput{
+		OriginalDescription: desc,
+		OrganizationID:      1,
+	})
+
+	assert.NoError(t, err)
+	assert.Nil(t, result.CategoryID)
+	assert.False(t, result.IsAmbiguous)
+	assert.Equal(t, 0.0, result.Confidence)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestSuggestCategoryForTransaction_Unambiguous_LowConfidence(t *testing.T) {
+	// When a description maps to 1 category but with a low score,
+	// it should still suggest (not auto-classify). The caller decides the threshold.
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+	desc := "PARTIAL MATCH DESC"
+
+	mockRepo.On("FetchSimilarCategoryDistribution", ctx, mock.MatchedBy(func(p fetchSimilarCategoryDistributionParams) bool {
+		return p.OriginalDescription == desc
+	})).Return([]CategoryDistributionModel{
+		{CategoryID: 15, AvgSimilarity: 0.45, Frequency: 1, Score: 0.31},
+	}, nil)
+
+	result, err := svc.SuggestCategoryForTransaction(ctx, SuggestCategoryInput{
+		OriginalDescription: desc,
+		OrganizationID:      1,
+	})
+
+	assert.NoError(t, err)
+	assert.NotNil(t, result.CategoryID)
+	assert.Equal(t, 15, *result.CategoryID)
+	assert.False(t, result.IsAmbiguous)
+	// Low confidence — caller should decide to suggest rather than auto-classify
+	assert.Less(t, result.Confidence, 1.0)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestSuggestCategoryForTransaction_RepositoryError(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+
+	mockRepo.On("FetchSimilarCategoryDistribution", ctx, mock.Anything).
+		Return([]CategoryDistributionModel{}, fmt.Errorf("database error"))
+
+	_, err := svc.SuggestCategoryForTransaction(ctx, SuggestCategoryInput{
+		OriginalDescription: "anything",
+		OrganizationID:      1,
+	})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "fetch similar categories")
+	mockRepo.AssertExpectations(t)
+}
+
+func TestGetTransactionsNeedingReview_Success(t *testing.T) {
+	mockRepo := new(MockRepository)
+	svc := &service{
+		metrics:    nil,
+		Repository: mockRepo,
+		system:     system.NewSystem(),
+	}
+
+	ctx := context.Background()
+	classifiedBy := "similarity"
+	suggestedCatID := 10
+	confidence := 0.75
+
+	expectedModels := []TransactionModel{
+		{
+			TransactionID: 1,
+			Description:   "Auto-classified",
+			ClassifiedBy:  &classifiedBy,
+			CategoryID:    &suggestedCatID,
+		},
+		{
+			TransactionID:        2,
+			Description:          "Suggestion only",
+			SuggestedCategoryID:  &suggestedCatID,
+			SuggestionConfidence: &confidence,
+		},
+	}
+
+	mockRepo.On("FetchTransactionsNeedingReview", ctx, fetchTransactionsNeedingReviewParams{
+		OrganizationID: 1,
+		Month:          3,
+		Year:           2026,
+	}).Return(expectedModels, nil)
+
+	result, err := svc.GetTransactionsNeedingReview(ctx, GetTransactionsNeedingReviewInput{
+		OrganizationID: 1,
+		Month:          3,
+		Year:           2026,
+	})
+
+	assert.NoError(t, err)
+	assert.Len(t, result, 2)
+	assert.Equal(t, "Auto-classified", result[0].Description)
+	assert.Equal(t, "Suggestion only", result[1].Description)
 	mockRepo.AssertExpectations(t)
 }

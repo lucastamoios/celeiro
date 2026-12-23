@@ -310,3 +310,19 @@ func (test *AgentAPITestSuite) TestBulkUpdate_RejectsInvalidEnvelope() {
 		test.Equal("INVALID_REQUEST_BODY", result.Code)
 	}
 }
+
+// Regression: an untyped parameter made PostgreSQL reject every transaction insert.
+func (test *AgentAPITestSuite) TestCreateTransaction_SetsClassificationFromCategory() {
+	auth := test.newUser()
+	path := fmt.Sprintf("/financial/accounts/%d/transactions", test.newAccount(auth))
+	category := test.newCategory(auth, "Mercado", "expense")
+
+	for categoryField, classified := range map[string]bool{"": false, fmt.Sprintf(`"category_id":%d,`, category): true} {
+		result := test.as(auth, http.MethodPost, path,
+			`{`+categoryField+`"description":"Feira","amount":10.5,"transaction_date":"2026-11-01","transaction_type":"debit"}`)
+		test.Require().Equal(http.StatusOK, result.Status, "%s %s", result.Code, result.Message)
+		var transaction financial.Transaction
+		test.Require().NoError(json.Unmarshal(result.Data, &transaction))
+		test.Equal(classified, transaction.IsClassified)
+	}
+}

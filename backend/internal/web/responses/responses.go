@@ -55,6 +55,7 @@ var errorMappings = map[error]ErrorMapping{
 	errors.ErrTagNotFound:                    {Status: http.StatusNotFound, Code: "TAG_NOT_FOUND"},
 	errors.ErrCategoryNotFound:               {Status: http.StatusNotFound, Code: "CATEGORY_NOT_FOUND"},
 	errors.ErrCategoryTypeMismatch:           {Status: http.StatusBadRequest, Code: "CATEGORY_TYPE_MISMATCH"},
+	errors.ErrPlannedEntryNotFound:           {Status: http.StatusNotFound, Code: "PLANNED_ENTRY_NOT_FOUND"},
 }
 
 func NewSuccess[T any](data T, w http.ResponseWriter, status ...int) {

@@ -42,6 +42,9 @@ var (
 	ErrTagNotFound          = pkgerrors.New("tag not found")
 	ErrCategoryNotFound     = pkgerrors.New("category not found")
 	ErrCategoryTypeMismatch = pkgerrors.New("category type does not match transaction type")
+
+	// Planned entry errors
+	ErrPlannedEntryNotFound = pkgerrors.New("planned entry not found")
 )
 
 func NewInvalidTimeFormatError(field string) error {

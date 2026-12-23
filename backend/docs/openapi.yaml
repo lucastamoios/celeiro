@@ -184,6 +184,9 @@ paths:
   /financial/transactions/uncategorized:
     get:
       {tags: [Transactions], operationId: listUncategorizedTransactions, summary: Lista transações sem categoria, security: *financialSecurity, parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Offset'}], responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}}
+  /financial/transactions/needs-review:
+    get:
+      {tags: [Transactions], operationId: listTransactionsNeedingReview, summary: Lista classificações por similaridade a confirmar, description: 'Inclui transações classificadas por similaridade e sugestões ainda sem categoria. É diferente do campo `needs_review`, que é marcado manualmente.', security: *financialSecurity, parameters: [{$ref: '#/components/parameters/Month'}, {$ref: '#/components/parameters/Year'}], responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}}
   /financial/accounts/{accountId}/transactions/import:
     parameters: [{$ref: '#/components/parameters/AccountId'}]
     post:
@@ -1000,6 +1003,10 @@ components:
         is_classified: {type: boolean}
         classification_rule_id: {type: [integer, 'null']}
         is_ignored: {type: boolean}
+        classified_by: {type: [string, 'null'], enum: [manual, pattern, planned_entry, similarity, null]}
+        suggested_category_id: {type: [integer, 'null']}
+        suggested_description: {type: [string, 'null']}
+        suggestion_confidence: {type: [number, 'null'], minimum: 0, maximum: 1}
         needs_review: {type: boolean}
         notes: {type: [string, 'null']}
         tags: {type: array, items: {type: string}}
@@ -1057,6 +1064,9 @@ components:
         ImportedCount: {type: integer, minimum: 0}
         DuplicateCount: {type: integer, minimum: 0}
         ErrorCount: {type: integer, minimum: 0}
+        PatternMatchedCount: {type: integer, minimum: 0}
+        SimilarityMatchedCount: {type: integer, minimum: 0}
+        SuggestedCount: {type: integer, minimum: 0}
         Transactions: {type: array, items: {$ref: '#/components/schemas/Transaction'}}
     CategoryBudget:
       description: Campos seguem o casing atual do DTO Go.
