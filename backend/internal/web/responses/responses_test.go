@@ -3,6 +3,7 @@ package responses
 import (
 	"database/sql"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/catrutech/celeiro/internal/errors"
@@ -46,4 +47,14 @@ func TestAPIErrorMapping_NewAPIError_WithUnsupportedRetroactivePattern(t *testin
 
 	assert.Equal(t, http.StatusBadRequest, response.Status)
 	assert.Equal(t, "PATTERN_RETROACTIVE_UNSUPPORTED", response.Code)
+}
+
+func TestNewSuccess_KeepsEmptyCollectionsAndOmitsNil(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	NewSuccess([]int{}, recorder)
+	assert.JSONEq(t, `{"status":200,"data":[]}`, recorder.Body.String())
+
+	recorder = httptest.NewRecorder()
+	NewSuccess([]int(nil), recorder)
+	assert.JSONEq(t, `{"status":200}`, recorder.Body.String())
 }

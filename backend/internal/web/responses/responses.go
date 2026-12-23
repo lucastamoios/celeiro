@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/catrutech/celeiro/pkg/logging"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/catrutech/celeiro/internal/errors"
@@ -59,14 +60,27 @@ func NewSuccess[T any](data T, w http.ResponseWriter, status ...int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 
-	jsonData, err := json.Marshal(APIResponse[T]{
+	jsonData, err := json.Marshal(APIResponse[any]{
 		Status: statusCode,
-		Data:   data,
+		Data:   presentData(data),
 	})
 	if err != nil {
 		panic(pkgerrors.Wrap(err, "failed to marshal response"))
 	}
 	w.Write(jsonData)
+}
+
+// presentData keeps empty collections in the envelope ("data": []), as the OpenAPI
+// contract requires. Only nil values are omitted.
+func presentData(data any) any {
+	value := reflect.ValueOf(data)
+	switch value.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Pointer:
+		if value.IsNil() {
+			return nil
+		}
+	}
+	return data
 }
 
 func NewError(w http.ResponseWriter, err error) {
