@@ -165,6 +165,9 @@ paths:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
         - {$ref: '#/components/parameters/Offset'}
       responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}
+  /financial/transactions/bulk-update:
+    post:
+      {tags: [Transactions], operationId: bulkUpdateTransactions, summary: Atualiza transações em lote, description: 'Cada item é aplicado de forma independente e atômica. A resposta é 200 mesmo quando há itens com erro; verifique `error_count` e `results`.', security: *financialSecurity, requestBody: {$ref: '#/components/requestBodies/BulkUpdateTransactions'}, responses: {'200': {$ref: '#/components/responses/BulkUpdateTransactions'}, default: {$ref: '#/components/responses/Error'}}}
   /financial/transactions/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -393,6 +396,7 @@ components:
     CreateFinancialAccount: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateFinancialAccountRequest'}}}}
     CreateTransaction: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateTransactionRequest'}}}}
     UpdateTransaction: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateTransactionRequest'}}}}
+    BulkUpdateTransactions: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkUpdateTransactionsRequest'}}}}
     ImportOfx: {required: true, content: {multipart/form-data: {schema: {type: object, required: [ofx_file], properties: {ofx_file: {type: string, format: binary}}}}}}
     CreateCategoryBudget: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateCategoryBudgetRequest'}}}}
     UpdateCategoryBudget: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateCategoryBudgetRequest'}}}}
@@ -434,6 +438,7 @@ components:
     VendorPayload: {description: Payload repassado da Pluggy, content: {application/json: {schema: {$ref: '#/components/schemas/VendorPayloadResponse'}}}}
     Transaction: {description: Transação, content: {application/json: {schema: {$ref: '#/components/schemas/TransactionResponse'}}}}
     TransactionList: {description: Transações, content: {application/json: {schema: {$ref: '#/components/schemas/TransactionListResponse'}}}}
+    BulkUpdateTransactions: {description: Resultado por item, content: {application/json: {schema: {$ref: '#/components/schemas/BulkUpdateTransactionsResponse'}}}}
     ImportOfx: {description: Resultado da importação, content: {application/json: {schema: {$ref: '#/components/schemas/ImportOfxResponse'}}}}
     CategoryBudget: {description: Orçamento, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryBudgetResponse'}}}}
     CategoryBudgetList: {description: Orçamentos, content: {application/json: {schema: {$ref: '#/components/schemas/CategoryBudgetListResponse'}}}}
@@ -954,6 +959,51 @@ components:
         tags: {type: array, items: {type: string}}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    BulkUpdateTransactionsRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [transaction_id]
+            properties:
+              transaction_id: {$ref: '#/components/schemas/PositiveId'}
+              category_id: {$ref: '#/components/schemas/PositiveId'}
+              is_ignored: {type: boolean}
+              needs_review: {type: boolean}
+              notes: {type: string}
+              tag_ids: {type: array, description: Substitui as tags da transação. Lista vazia remove todas., items: {$ref: '#/components/schemas/PositiveId'}}
+    BulkUpdateTransactionsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status: {type: integer, const: 200}
+        data:
+          type: object
+          required: [success_count, error_count, results]
+          properties:
+            success_count: {type: integer, minimum: 0}
+            error_count: {type: integer, minimum: 0}
+            results:
+              type: array
+              description: Mesma ordem dos itens enviados.
+              items:
+                type: object
+                required: [transaction_id, success]
+                properties:
+                  transaction_id: {type: integer}
+                  success: {type: boolean}
+                  transaction: {$ref: '#/components/schemas/Transaction'}
+                  error:
+                    type: object
+                    required: [code, message]
+                    properties: {code: {type: string, examples: [NOT_FOUND, CATEGORY_TYPE_MISMATCH, TAG_NOT_FOUND, MONTH_CLOSED]}, message: {type: string}}
     ImportOfxResult:
       type: object
       required: [ImportedCount, DuplicateCount, ErrorCount, Transactions]

@@ -49,6 +49,8 @@ var errorMappings = map[error]ErrorMapping{
 	errors.ErrTransactionCategoryRequired:    {Status: http.StatusBadRequest, Code: "TRANSACTION_CATEGORY_REQUIRED"},
 	errors.ErrTransactionDescriptionRequired: {Status: http.StatusBadRequest, Code: "TRANSACTION_DESCRIPTION_REQUIRED"},
 	errors.ErrTagNotFound:                    {Status: http.StatusNotFound, Code: "TAG_NOT_FOUND"},
+	errors.ErrCategoryNotFound:               {Status: http.StatusNotFound, Code: "CATEGORY_NOT_FOUND"},
+	errors.ErrCategoryTypeMismatch:           {Status: http.StatusBadRequest, Code: "CATEGORY_TYPE_MISMATCH"},
 }
 
 func NewSuccess[T any](data T, w http.ResponseWriter, status ...int) {
@@ -101,6 +103,13 @@ func NewError(w http.ResponseWriter, err error) {
 	if jsonErr := json.NewEncoder(w).Encode(apiErr); jsonErr != nil {
 		panic(pkgerrors.Wrap(jsonErr, "failed to encode error response"))
 	}
+}
+
+// DescribeError returns the public code and message of an error, for responses that
+// report failures per item instead of failing the whole request.
+func DescribeError(err error) (code, message string) {
+	apiErr := newAPIError(err)
+	return apiErr.Code, apiErr.Message
 }
 
 func newAPIError(err error) APIResponse[any] {

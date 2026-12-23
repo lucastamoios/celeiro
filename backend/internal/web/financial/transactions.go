@@ -1,6 +1,7 @@
 package financial
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 const (
 	defaultSearchLimit = 100
 	maxSearchLimit     = 1000
+	maxBulkItems       = 500
 )
 
 func (h *Handler) GetTransaction(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +107,81 @@ func parseTransactionSearch(values url.Values) (financialApp.SearchTransactionsI
 	}
 
 	return input, query.err
+}
+
+type bulkUpdateItemRequest struct {
+	TransactionID int     `json:"transaction_id"`
+	CategoryID    *int    `json:"category_id"`
+	IsIgnored     *bool   `json:"is_ignored"`
+	NeedsReview   *bool   `json:"needs_review"`
+	Notes         *string `json:"notes"`
+	TagIDs        *[]int  `json:"tag_ids"`
+}
+
+type bulkUpdateItemError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type bulkUpdateItemResponse struct {
+	TransactionID int                       `json:"transaction_id"`
+	Success       bool                      `json:"success"`
+	Transaction   *financialApp.Transaction `json:"transaction,omitempty"`
+	Error         *bulkUpdateItemError      `json:"error,omitempty"`
+}
+
+type bulkUpdateResponse struct {
+	SuccessCount int                      `json:"success_count"`
+	ErrorCount   int                      `json:"error_count"`
+	Results      []bulkUpdateItemResponse `json:"results"`
+}
+
+// BulkUpdateTransactions responds 200 even when items fail: each result reports its own outcome.
+func (h *Handler) BulkUpdateTransactions(w http.ResponseWriter, r *http.Request) {
+	_, organizationID, err := h.getSessionInfo(r)
+	if err != nil {
+		responses.NewError(w, errors.ErrUnauthorized)
+		return
+	}
+
+	var req struct {
+		Items []bulkUpdateItemRequest `json:"items"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields() // a misspelled field would otherwise be reported as a successful no-op
+	if err := decoder.Decode(&req); err != nil {
+		responses.NewError(w, errors.ErrInvalidRequestBody)
+		return
+	}
+	if len(req.Items) == 0 || len(req.Items) > maxBulkItems {
+		responses.NewError(w, pkgerrors.Wrap(errors.ErrInvalidRequestBody, "items must have between 1 and %d entries", maxBulkItems))
+		return
+	}
+
+	items := make([]financialApp.BulkUpdateTransactionItem, len(req.Items))
+	for i, item := range req.Items {
+		items[i] = financialApp.BulkUpdateTransactionItem(item)
+	}
+
+	response := bulkUpdateResponse{Results: make([]bulkUpdateItemResponse, len(items))}
+	for i, result := range h.app.FinancialService.BulkUpdateTransactions(r.Context(), financialApp.BulkUpdateTransactionsInput{
+		OrganizationID: organizationID,
+		Items:          items,
+	}) {
+		item := bulkUpdateItemResponse{TransactionID: result.TransactionID}
+		if result.Err != nil {
+			code, message := responses.DescribeError(result.Err)
+			item.Error = &bulkUpdateItemError{Code: code, Message: message}
+			response.ErrorCount++
+		} else {
+			item.Success = true
+			item.Transaction = &result.Transaction
+			response.SuccessCount++
+		}
+		response.Results[i] = item
+	}
+
+	responses.NewSuccess(response, w)
 }
 
 // queryParser keeps the first invalid parameter found while reading a query string.

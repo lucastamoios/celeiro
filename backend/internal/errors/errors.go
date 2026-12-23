@@ -33,7 +33,9 @@ var (
 	ErrTransactionCategoryRequired    = pkgerrors.New("transaction has no category")
 	ErrTransactionDescriptionRequired = pkgerrors.New("transaction has no usable description")
 
-	ErrTagNotFound = pkgerrors.New("tag not found")
+	ErrTagNotFound          = pkgerrors.New("tag not found")
+	ErrCategoryNotFound     = pkgerrors.New("category not found")
+	ErrCategoryTypeMismatch = pkgerrors.New("category type does not match transaction type")
 )
 
 func NewInvalidTimeFormatError(field string) error {

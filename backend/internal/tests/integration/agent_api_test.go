@@ -221,3 +221,92 @@ func (test *AgentAPITestSuite) TestSearchTransactions() {
 		test.Equal("INVALID_FORMAT", result.Code, query)
 	}
 }
+
+type bulkResult struct {
+	SuccessCount int `json:"success_count"`
+	ErrorCount   int `json:"error_count"`
+	Results      []struct {
+		TransactionID int                    `json:"transaction_id"`
+		Success       bool                   `json:"success"`
+		Transaction   *financial.Transaction `json:"transaction"`
+		Error         *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	} `json:"results"`
+}
+
+func (test *AgentAPITestSuite) bulkUpdate(auth *AuthHelper, items string) bulkResult {
+	response := test.as(auth, http.MethodPost, "/financial/transactions/bulk-update", `{"items":[`+items+`]}`)
+	test.Require().Equal(http.StatusOK, response.Status, "%s %s", response.Code, response.Message)
+	var result bulkResult
+	test.Require().NoError(json.Unmarshal(response.Data, &result))
+	return result
+}
+
+func (test *AgentAPITestSuite) TestBulkUpdate_AppliesValidItemsAndReportsTheOthers() {
+	owner, stranger := test.newUser(), test.newUser()
+	account := test.newAccount(owner)
+	expense, income := test.newCategory(owner, "Mercado", "expense"), test.newCategory(owner, "Receita", "income")
+	oldTag, newTag, strangerTag := test.newTag(owner, "Antiga"), test.newTag(owner, "Nova"), test.newTag(stranger, "Alheia")
+
+	tagged := test.newTransaction(account, "MERCADO", "10.00", "2026-11-01")
+	untouchedTags := test.newTransaction(account, "UBER", "20.00", "2026-11-02")
+	mismatch := test.newTransaction(account, "LOJA", "30.00", "2026-11-03")
+	badTag := test.newTransaction(account, "OUTRA", "40.00", "2026-11-04")
+	closed := test.newTransaction(account, "FECHADA", "50.00", "2026-10-04")
+	foreign := test.newTransaction(test.newAccount(stranger), "ALHEIA", "60.00", "2026-11-05")
+	for _, id := range []int{tagged, untouchedTags} {
+		test.exec(`INSERT INTO transaction_tags (transaction_id, tag_id) VALUES ($1, $2)`, id, oldTag)
+	}
+	test.exec(`INSERT INTO closed_months (organization_id, month, year) VALUES ($1, 10, 2026)`, owner.GetOrganizationID())
+
+	result := test.bulkUpdate(owner, fmt.Sprintf(`
+		{"transaction_id":%d,"category_id":%d,"needs_review":true,"notes":"feira","tag_ids":[%d]},
+		{"transaction_id":%d,"is_ignored":true},
+		{"transaction_id":%d,"category_id":%d},
+		{"transaction_id":%d,"notes":"nao deve ficar","tag_ids":[%d]},
+		{"transaction_id":%d,"category_id":999999},
+		{"transaction_id":%d,"is_ignored":true},
+		{"transaction_id":%d,"is_ignored":true}`,
+		tagged, expense, newTag, untouchedTags, mismatch, income, badTag, strangerTag, mismatch, closed, foreign))
+
+	test.Equal(2, result.SuccessCount)
+	test.Equal(5, result.ErrorCount)
+	codes := make([]string, len(result.Results))
+	for i, item := range result.Results {
+		if item.Error != nil {
+			codes[i] = item.Error.Code
+		}
+		test.Equal(item.Error == nil, item.Success)
+	}
+	test.Equal([]string{"", "", "CATEGORY_TYPE_MISMATCH", "TAG_NOT_FOUND", "CATEGORY_NOT_FOUND", "MONTH_CLOSED", "NOT_FOUND"}, codes)
+
+	updated := result.Results[0].Transaction
+	test.Require().NotNil(updated)
+	test.Equal(expense, *updated.CategoryID)
+	test.True(updated.IsClassified)
+	test.True(updated.NeedsReview)
+	test.Equal("feira", *updated.Notes)
+	test.Equal([]int{newTag}, test.tagIDs(owner, tagged))
+	test.Equal([]int{oldTag}, test.tagIDs(owner, untouchedTags), "omitted tag_ids must keep the tags")
+
+	// The failed item was rolled back completely, and the foreign transaction never changed.
+	test.Empty(test.transactionIDs(test.as(stranger, http.MethodGet, "/financial/transactions?is_ignored=true", "")))
+	var notes []string
+	test.Require().NoError(test.DB.Query(context.Background(), &notes,
+		`SELECT notes FROM transactions WHERE transaction_id = $1 AND notes IS NOT NULL`, badTag))
+	test.Empty(notes)
+
+	test.Equal(1, test.bulkUpdate(owner, fmt.Sprintf(`{"transaction_id":%d,"tag_ids":[]}`, tagged)).SuccessCount)
+	test.Empty(test.tagIDs(owner, tagged))
+}
+
+func (test *AgentAPITestSuite) TestBulkUpdate_RejectsInvalidEnvelope() {
+	auth := test.newUser()
+	tooMany := strings.TrimSuffix(strings.Repeat(`{"transaction_id":1},`, 501), ",")
+	for _, body := range []string{`{}`, `{"items":[]}`, `{`, `{"items":[{"transaction_id":1,"categoria":2}]}`, `{"items":[` + tooMany + `]}`} {
+		result := test.as(auth, http.MethodPost, "/financial/transactions/bulk-update", body)
+		test.Equal(http.StatusBadRequest, result.Status)
+		test.Equal("INVALID_REQUEST_BODY", result.Code)
+	}
+}

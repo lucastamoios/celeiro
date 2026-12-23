@@ -105,6 +105,21 @@ curl -sS 'http://localhost:9090/financial/transactions?from=2026-11-01&to=2026-1
 comparados em módulo. As datas são inclusivas. Um filtro malformado retorna 400
 `INVALID_FORMAT`, para que um erro de digitação não amplie o resultado.
 
+### Exemplo: atualizar transações em lote
+
+```bash
+curl -sS -X POST http://localhost:9090/financial/transactions/bulk-update \
+  -H 'Authorization: Bearer <session-token>' \
+  -H 'X-Active-Organization: <organization-id>' \
+  -H 'Content-Type: application/json' \
+  --data '{"items":[{"transaction_id":123,"category_id":12,"tag_ids":[4]},{"transaction_id":124,"is_ignored":true}]}'
+```
+
+O lote aceita de 1 a 500 itens. Cada item é aplicado por inteiro ou não é
+aplicado, sem afetar os demais. A resposta é 200 mesmo com itens inválidos:
+confira `error_count` e o `error.code` de cada item em `results`. Quando
+presente, `tag_ids` substitui as tags da transação; uma lista vazia remove todas.
+
 ## Compatibilidade de nomes
 
 O contrato registra os nomes realmente emitidos hoje. DTOs financeiros mais antigos usam PascalCase, por exemplo `AccountID`, `CategoryBudgetID` e `PlannedEntryID`. Entidades mais novas, como transações, padrões, metas e tags, usam snake_case. Uma eventual padronização é uma mudança de contrato e deve ter estratégia explícita de compatibilidade.

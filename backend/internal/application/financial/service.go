@@ -52,6 +52,7 @@ type Service interface {
 	CreateTransaction(ctx context.Context, params CreateTransactionInput) (Transaction, error)
 	ImportTransactionsFromOFX(ctx context.Context, params ImportOFXInput) (ImportOFXOutput, error)
 	UpdateTransaction(ctx context.Context, params UpdateTransactionInput) (Transaction, error)
+	BulkUpdateTransactions(ctx context.Context, input BulkUpdateTransactionsInput) []BulkUpdateTransactionResult
 	DeleteTransaction(ctx context.Context, params DeleteTransactionInput) error
 
 	// Budget Pacing
@@ -493,18 +494,21 @@ func (s *service) validateCategoryTransactionType(ctx context.Context, categoryI
 		CategoryID:     categoryID,
 		OrganizationID: organizationID,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.Wrap(internalerrors.ErrCategoryNotFound, "category %d", categoryID)
+	}
 	if err != nil {
 		return errors.Wrap(err, "failed to fetch category for validation")
 	}
 
 	// Income categories must be assigned to credit transactions
 	if category.CategoryType == "income" && transactionType == "debit" {
-		return errors.New("cannot assign income category to a debit (expense) transaction")
+		return errors.Wrap(internalerrors.ErrCategoryTypeMismatch, "cannot assign income category to a debit (expense) transaction")
 	}
 
 	// Expense categories must be assigned to debit transactions
 	if category.CategoryType == "expense" && transactionType == "credit" {
-		return errors.New("cannot assign expense category to a credit (income) transaction")
+		return errors.Wrap(internalerrors.ErrCategoryTypeMismatch, "cannot assign expense category to a credit (income) transaction")
 	}
 
 	return nil
