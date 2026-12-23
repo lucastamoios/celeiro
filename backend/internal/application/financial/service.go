@@ -47,6 +47,7 @@ type Service interface {
 	// Transactions
 	GetTransactions(ctx context.Context, params GetTransactionsInput) ([]Transaction, error)
 	GetUncategorizedTransactions(ctx context.Context, params GetUncategorizedTransactionsInput) ([]Transaction, error)
+	SearchTransactions(ctx context.Context, input SearchTransactionsInput) ([]Transaction, error)
 	GetTransactionByID(ctx context.Context, params GetTransactionByIDInput) (Transaction, error)
 	CreateTransaction(ctx context.Context, params CreateTransactionInput) (Transaction, error)
 	ImportTransactionsFromOFX(ctx context.Context, params ImportOFXInput) (ImportOFXOutput, error)

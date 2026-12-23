@@ -144,6 +144,31 @@ paths:
       {tags: [Transactions], operationId: listTransactions, summary: Lista transações da conta, security: *financialSecurity, parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Offset'}], responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}}
     post:
       {tags: [Transactions], operationId: createTransaction, summary: Cria transação manual, security: *financialSecurity, requestBody: {$ref: '#/components/requestBodies/CreateTransaction'}, responses: {'200': {$ref: '#/components/responses/Transaction'}, default: {$ref: '#/components/responses/Error'}}}
+  /financial/transactions:
+    get:
+      tags: [Transactions]
+      operationId: searchTransactions
+      summary: Busca transações em todas as contas da organização
+      description: Filtros são combinados com AND. Um filtro malformado retorna 400 em vez de ser ignorado.
+      security: *financialSecurity
+      parameters:
+        - {name: from, in: query, description: Data inicial inclusiva., schema: {type: string, format: date}}
+        - {name: to, in: query, description: Data final inclusiva., schema: {type: string, format: date}}
+        - {$ref: '#/components/parameters/CategoryIdQuery'}
+        - {name: account_id, in: query, schema: {type: integer, minimum: 1}}
+        - {name: tag_id, in: query, schema: {type: integer, minimum: 1}}
+        - {name: q, in: query, description: 'Texto contido na descrição, na descrição original ou no ofx_memo, sem diferenciar maiúsculas.', schema: {type: string}}
+        - {name: min_amount, in: query, description: Valor absoluto mínimo., schema: {type: number, minimum: 0}}
+        - {name: max_amount, in: query, description: Valor absoluto máximo., schema: {type: number, minimum: 0}}
+        - {name: is_ignored, in: query, schema: {type: boolean}}
+        - {name: needs_review, in: query, schema: {type: boolean}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
+        - {$ref: '#/components/parameters/Offset'}
+      responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}
+  /financial/transactions/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      {tags: [Transactions], operationId: getTransaction, summary: Obtém transação, description: Retorna 404 quando a transação não pertence à organização ativa., security: *financialSecurity, responses: {'200': {$ref: '#/components/responses/Transaction'}, default: {$ref: '#/components/responses/Error'}}}
   /financial/transactions/uncategorized:
     get:
       {tags: [Transactions], operationId: listUncategorizedTransactions, summary: Lista transações sem categoria, security: *financialSecurity, parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Offset'}], responses: {'200': {$ref: '#/components/responses/TransactionList'}, default: {$ref: '#/components/responses/Error'}}}

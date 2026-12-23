@@ -77,6 +77,11 @@ func (m *MockRepository) FetchTransactions(ctx context.Context, params fetchTran
 	return args.Get(0).([]TransactionModel), args.Error(1)
 }
 
+func (m *MockRepository) SearchTransactions(ctx context.Context, params searchTransactionsParams) ([]TransactionModel, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]TransactionModel), args.Error(1)
+}
+
 func (m *MockRepository) FetchTransactionByID(ctx context.Context, params fetchTransactionByIDParams) (TransactionModel, error) {
 	args := m.Called(ctx, params)
 	return args.Get(0).(TransactionModel), args.Error(1)

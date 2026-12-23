@@ -25,6 +25,7 @@ type Repository interface {
 
 	// Transactions
 	FetchTransactions(ctx context.Context, params fetchTransactionsParams) ([]TransactionModel, error)
+	SearchTransactions(ctx context.Context, params searchTransactionsParams) ([]TransactionModel, error)
 	FetchTransactionByID(ctx context.Context, params fetchTransactionByIDParams) (TransactionModel, error)
 	FetchTransactionsByMonth(ctx context.Context, params fetchTransactionsByMonthParams) ([]TransactionModel, error)
 	FetchUncategorizedTransactions(ctx context.Context, params fetchUncategorizedTransactionsParams) ([]TransactionModel, error)

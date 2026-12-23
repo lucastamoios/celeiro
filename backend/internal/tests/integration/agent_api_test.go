@@ -155,3 +155,69 @@ func (test *AgentAPITestSuite) TestInvalidRequestBody_ReturnsDocumented400() {
 	test.Equal(http.StatusBadRequest, result.Status)
 	test.Equal("INVALID_REQUEST_BODY", result.Code)
 }
+
+func (test *AgentAPITestSuite) TestGetTransaction() {
+	owner, stranger := test.newUser(), test.newUser()
+	transactionID := test.newTransaction(test.newAccount(owner), "PADARIA", "12.34", "2026-11-02")
+	path := fmt.Sprintf("/financial/transactions/%d", transactionID)
+
+	found := test.as(owner, http.MethodGet, path, "")
+	test.Require().Equal(http.StatusOK, found.Status)
+	var transaction financial.Transaction
+	test.Require().NoError(json.Unmarshal(found.Data, &transaction))
+	test.Equal(transactionID, transaction.TransactionID)
+	test.Equal("12.34", transaction.Amount.StringFixed(2))
+
+	hidden := test.as(stranger, http.MethodGet, path, "")
+	test.Equal(http.StatusNotFound, hidden.Status)
+	test.Equal("NOT_FOUND", hidden.Code)
+	test.Equal(http.StatusBadRequest, test.as(owner, http.MethodGet, "/financial/transactions/abc", "").Status)
+}
+
+func (test *AgentAPITestSuite) TestSearchTransactions() {
+	owner, stranger := test.newUser(), test.newUser()
+	first, second := test.newAccount(owner), test.newAccount(owner)
+	category, tag := test.newCategory(owner, "Empresa", "expense"), test.newTag(owner, "Pago pela empresa")
+
+	iof := test.newTransaction(first, "IOF de compra internacional", "570.00", "2026-11-04")
+	market := test.newTransaction(first, "Mercado 100% Bom", "80.00", "2026-11-10")
+	uber := test.newTransaction(second, "Uber", "20.55", "2026-11-30")
+	test.newTransaction(test.newAccount(stranger), "Mercado alheio", "80.00", "2026-11-10")
+	test.exec(`UPDATE transactions SET ofx_memo = 'Anthropic* Claude Sub', category_id = $2 WHERE transaction_id = $1`, iof, category)
+	test.exec(`UPDATE transactions SET is_ignored = true WHERE transaction_id = $1`, uber)
+	test.exec(`UPDATE transactions SET needs_review = true, amount = -80 WHERE transaction_id = $1`, market)
+	test.exec(`INSERT INTO transaction_tags (transaction_id, tag_id) VALUES ($1, $2)`, iof, tag)
+
+	cases := map[string][]int{
+		"":                                      {uber, market, iof},
+		"from=2026-11-04&to=2026-11-10":         {market, iof},
+		"to=2026-11-04":                         {iof},
+		"from=2026-11-30":                       {uber},
+		"q=anthropic":                           {iof},
+		"q=100%25":                              {market}, // % is literal, not a wildcard
+		"q=_":                                   {},
+		"min_amount=80&max_amount=570":          {market, iof}, // absolute value
+		"max_amount=20.55":                      {uber},
+		"is_ignored=true":                       {uber},
+		"is_ignored=false":                      {market, iof},
+		"needs_review=true":                     {market},
+		fmt.Sprintf("account_id=%d", second):    {uber},
+		fmt.Sprintf("category_id=%d", category): {iof},
+		fmt.Sprintf("tag_id=%d", tag):           {iof},
+		fmt.Sprintf("tag_id=%d&is_ignored=true", tag): {},
+		"limit=1&offset=1": {market},
+	}
+	for query, expected := range cases {
+		test.Equal(expected, test.transactionIDs(test.as(owner, http.MethodGet, "/financial/transactions?"+query, "")), query)
+	}
+
+	for _, query := range []string{
+		"from=01/11/2026", "to=x", "category_id=x", "account_id=0", "tag_id=-1", "min_amount=x", "max_amount=-1",
+		"is_ignored=talvez", "needs_review=2", "limit=0", "limit=1001", "offset=-1",
+		"from=2026-11-10&to=2026-11-01", "min_amount=10&max_amount=5",
+	} {
+		result := test.as(owner, http.MethodGet, "/financial/transactions?"+query, "")
+		test.Equal(http.StatusBadRequest, result.Status, query)
+		test.Equal("INVALID_FORMAT", result.Code, query)
+	}
+}

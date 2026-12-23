@@ -86,9 +86,24 @@ curl -sS -X PATCH http://localhost:9090/financial/accounts/3/transactions/123 \
   --data '{"category_id":12}'
 ```
 
-A rota individual aceita `PATCH`, mas não oferece `GET`. Para verificar uma
-alteração, liste novamente as transações da conta e selecione o
-`transaction_id` desejado.
+Para verificar uma alteração, use `GET /financial/transactions/{id}`. A rota
+retorna 404 quando a transação não pertence à organização ativa.
+
+### Exemplo: buscar transações em todas as contas
+
+`GET /financial/transactions` combina os filtros com AND: `from`, `to`,
+`category_id`, `account_id`, `tag_id`, `q`, `min_amount`, `max_amount`,
+`is_ignored`, `needs_review`, `limit` (padrão 100, máximo 1000) e `offset`.
+
+```bash
+curl -sS 'http://localhost:9090/financial/transactions?from=2026-11-01&to=2026-11-30&q=anthropic&is_ignored=false' \
+  -H 'Authorization: Bearer <session-token>' \
+  -H 'X-Active-Organization: <organization-id>'
+```
+
+`q` procura na descrição, na descrição original e no `ofx_memo`. Os valores são
+comparados em módulo. As datas são inclusivas. Um filtro malformado retorna 400
+`INVALID_FORMAT`, para que um erro de digitação não amplie o resultado.
 
 ## Compatibilidade de nomes
 
