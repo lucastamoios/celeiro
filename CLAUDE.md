@@ -296,6 +296,7 @@ func (h *TransactionHandler) Import(w http.ResponseWriter, r *http.Request) {
 | Manual redeploy | Dokploy UI → Celeiro project → Backend/Frontend → Redeploy |
 | View logs | Dokploy UI → Celeiro → Backend → Logs |
 | Manage env vars | Dokploy UI → Celeiro → Backend → Environment |
+| Database backup | Dokploy UI → Celeiro → Postgres → Backups (daily at 03:00 UTC to the R2 bucket `celeiro`, keeps 7) |
 
 ### Architecture
 
@@ -303,10 +304,10 @@ Deployed via **Dokploy** (self-hosted PaaS). Each service is a separate Dokploy 
 
 | Service | Domain | Dokploy app name |
 |---------|--------|-----------------|
-| Frontend | `celeiro.laguiar.dev` | `celeiro-frontend-exivdl` |
-| Backend | `api.celeiro.laguiar.dev` | `celeiro-backend-dac5dd` |
-| Redis | internal only | `celeiro-redis-ayzgq6` |
-| Postgres | internal only | `celeiro-postgres-qxbvyc` |
+| Frontend | `celeiro.laguiar.dev` | `celeiro-frontend-udhzjn` |
+| Backend | `api.celeiro.laguiar.dev` | `celeiro-backend-zbfonj` |
+| Redis | internal only | `celeiro-redis-bogzor` |
+| Postgres | internal only | `celeiro-postgres-rcgsna` |
 
 **No path-based routing** — frontend and backend are fully separate domains. The frontend build receives `VITE_API_URL=https://api.celeiro.laguiar.dev` as a build arg.
 
