@@ -41,6 +41,7 @@ func newClosedMonthImportService(closed ...monthClosureParams) (*service, *MockR
 		repo.On("IsMonthClosed", mock.Anything, month).Return(true, nil)
 	}
 	repo.On("IsMonthClosed", mock.Anything, mock.Anything).Return(false, nil).Maybe()
+	repo.On("FetchTransactionsByFITIDs", mock.Anything, mock.Anything).Return([]TransactionModel{}, nil).Maybe()
 	return &service{Repository: repo, system: system.NewSystem(), logger: &logging.TestLogger{}}, repo
 }
 

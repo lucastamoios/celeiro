@@ -110,6 +110,11 @@ func (m *MockRepository) InsertTransaction(ctx context.Context, params insertTra
 	return args.Get(0).(TransactionModel), args.Error(1)
 }
 
+func (m *MockRepository) FetchTransactionsByFITIDs(ctx context.Context, params fetchTransactionsByFITIDsParams) ([]TransactionModel, error) {
+	args := m.Called(ctx, params)
+	return args.Get(0).([]TransactionModel), args.Error(1)
+}
+
 func (m *MockRepository) BulkInsertTransactions(ctx context.Context, params bulkInsertTransactionsParams) ([]TransactionModel, error) {
 	args := m.Called(ctx, params)
 	return args.Get(0).([]TransactionModel), args.Error(1)

@@ -575,6 +575,39 @@ type ImportOFXOutput struct {
 }
 
 // ImportTransactionsFromOFX parses OFX data and imports transactions
+// separateLaterRefunds gives a refund its own FITID when its purchase came in an earlier file.
+// Nubank repeats the FITID of the purchase, so the upsert would overwrite the stored purchase.
+// Both sides of a bill payment also share a FITID, but they have the same amount and date.
+func (s *service) separateLaterRefunds(ctx context.Context, accountID int, transactions []OFXTransaction) error {
+	fitIDs := make([]string, len(transactions))
+	for i, tx := range transactions {
+		fitIDs[i] = tx.FITID
+	}
+	stored, err := s.Repository.FetchTransactionsByFITIDs(ctx, fetchTransactionsByFITIDsParams{AccountID: accountID, FITIDs: fitIDs})
+	if err != nil {
+		return err
+	}
+	storedByFITID := make(map[string]TransactionModel, len(stored))
+	for _, tx := range stored {
+		if tx.OFXFitID != nil {
+			storedByFITID[*tx.OFXFitID] = tx
+		}
+	}
+	for i := range transactions {
+		tx := &transactions[i]
+		existing, found := storedByFITID[tx.FITID]
+		if !found || tx.Type != TransactionTypeCredit || existing.TransactionType != TransactionTypeDebit {
+			continue
+		}
+		sameDate := existing.TransactionDate.Format(time.DateOnly) == tx.DatePosted.Format(time.DateOnly)
+		if existing.Amount.Equal(tx.Amount.Abs()) && sameDate {
+			continue
+		}
+		tx.FITID += "#credit-" + tx.DatePosted.Format("20060102")
+	}
+	return nil
+}
+
 func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOFXInput) (ImportOFXOutput, error) {
 	// Start metrics tracking
 	importStart := s.system.Time.Now()
@@ -621,6 +654,10 @@ func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOF
 	// Record transaction count
 	if s.metrics != nil && s.metrics.OFXTransactionCount != nil {
 		s.metrics.OFXTransactionCount.Record(ctx, int64(len(ofxTransactions)))
+	}
+
+	if err := s.separateLaterRefunds(ctx, params.AccountID, ofxTransactions); err != nil {
+		return ImportOFXOutput{}, errors.Wrap(err, "failed to match stored transactions")
 	}
 
 	// Convert OFX transactions to repository insert params

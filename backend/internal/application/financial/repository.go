@@ -35,6 +35,7 @@ type Repository interface {
 	SetTransactionSimilarityResult(ctx context.Context, params setTransactionSimilarityResultParams) error
 	FetchTransactionsNeedingReview(ctx context.Context, params fetchTransactionsNeedingReviewParams) ([]TransactionModel, error)
 	InsertTransaction(ctx context.Context, params insertTransactionParams) (TransactionModel, error)
+	FetchTransactionsByFITIDs(ctx context.Context, params fetchTransactionsByFITIDsParams) ([]TransactionModel, error)
 	BulkInsertTransactions(ctx context.Context, params bulkInsertTransactionsParams) ([]TransactionModel, error)
 	ModifyTransaction(ctx context.Context, params modifyTransactionParams) (TransactionModel, error)
 	RemoveTransaction(ctx context.Context, params removeTransactionParams) error
@@ -800,6 +801,27 @@ func (r *repository) InsertTransaction(ctx context.Context, params insertTransac
 		params.TransactionType, params.OFXFitID, params.OFXCheckNum, params.OFXMemo, params.RawOFXData, params.Notes)
 	if err != nil {
 		return TransactionModel{}, err
+	}
+	return result, nil
+}
+
+type fetchTransactionsByFITIDsParams struct {
+	AccountID int
+	FITIDs    []string
+}
+
+const fetchTransactionsByFITIDsQuery = `
+	-- financial.fetchTransactionsByFITIDsQuery
+	SELECT transaction_id, account_id, amount, transaction_date, transaction_type, ofx_fitid
+	FROM transactions
+	WHERE account_id = $1 AND ofx_fitid = ANY($2::text[]);
+`
+
+func (r *repository) FetchTransactionsByFITIDs(ctx context.Context, params fetchTransactionsByFITIDsParams) ([]TransactionModel, error) {
+	var result []TransactionModel
+	err := r.db.Query(ctx, &result, fetchTransactionsByFITIDsQuery, params.AccountID, params.FITIDs)
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

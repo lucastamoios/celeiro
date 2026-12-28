@@ -31,6 +31,7 @@ func TestFinancialService_ImportTransactionsFromOFX_PreservesExistingClassificat
 				Description: "My edited description", OriginalDescription: &original, TransactionType: TransactionTypeDebit}
 			repo.On("FetchAccountByID", ctx, mock.Anything).Return(AccountModel{AccountID: 1, OrganizationID: 1}, nil)
 			repo.On("IsMonthClosed", ctx, mock.Anything).Return(false, nil)
+			repo.On("FetchTransactionsByFITIDs", ctx, mock.Anything).Return([]TransactionModel{}, nil)
 			repo.On("BulkInsertTransactions", ctx, mock.Anything).Return([]TransactionModel{tx}, nil)
 			repo.On("FetchTransactionByID", ctx, mock.Anything).Return(tx, nil)
 			repo.On("FetchAdvancedPatterns", ctx, mock.Anything).Return([]AdvancedPatternModel{}, nil)
