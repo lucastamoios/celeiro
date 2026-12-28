@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -13,12 +14,12 @@ import (
 )
 
 type OFXTransaction struct {
-	Type        string          // DEBIT or CREDIT
-	DatePosted  time.Time       // Transaction date
-	Amount      decimal.Decimal // Transaction amount
-	FITID       string          // Financial Institution Transaction ID
-	Name        string          // Payee/Description
-	Memo        string          // Additional memo
+	Type       string          // DEBIT or CREDIT
+	DatePosted time.Time       // Transaction date
+	Amount     decimal.Decimal // Transaction amount
+	FITID      string          // Financial Institution Transaction ID
+	Name       string          // Payee/Description
+	Memo       string          // Additional memo
 }
 
 type OFXParser struct{}
@@ -58,7 +59,67 @@ func (p *OFXParser) ParseOFX(data []byte) ([]OFXTransaction, error) {
 		return nil, fmt.Errorf("no transactions found in OFX file")
 	}
 
-	return transactions, nil
+	return separateRepeatedFITIDs(transactions), nil
+}
+
+// separateRepeatedFITIDs gives each transaction of a file its own FITID.
+//
+// Nubank repeats the FITID of a purchase in its IOF and in its refund, and the import
+// upserts by FITID. The purchase keeps the bank id, so rows that are already stored still
+// match, and the others get a suffix that depends on their content, not on the file order.
+func separateRepeatedFITIDs(transactions []OFXTransaction) []OFXTransaction {
+	unique := make([]OFXTransaction, 0, len(transactions))
+	positionsByFITID := make(map[string][]int, len(transactions))
+	seen := make(map[string]struct{}, len(transactions))
+	for _, tx := range transactions {
+		content := strings.Join([]string{tx.FITID, tx.Type, tx.DatePosted.String(), tx.Amount.String(), tx.Name, tx.Memo}, "|")
+		if _, repeated := seen[content]; repeated {
+			continue
+		}
+		seen[content] = struct{}{}
+		positionsByFITID[tx.FITID] = append(positionsByFITID[tx.FITID], len(unique))
+		unique = append(unique, tx)
+	}
+
+	for _, positions := range positionsByFITID {
+		sort.Slice(positions, func(i, j int) bool {
+			return precedesInFITIDGroup(unique[positions[i]], unique[positions[j]])
+		})
+		usedSuffixes := make(map[string]int)
+		for _, position := range positions[1:] {
+			tx := &unique[position]
+			suffix := repeatedFITIDSuffix(*tx)
+			usedSuffixes[suffix]++
+			if count := usedSuffixes[suffix]; count > 1 {
+				suffix = fmt.Sprintf("%s-%d", suffix, count)
+			}
+			tx.FITID += "#" + suffix
+		}
+	}
+	return unique
+}
+
+// precedesInFITIDGroup puts the purchase first: the largest debit that is not an IOF.
+func precedesInFITIDGroup(a, b OFXTransaction) bool {
+	aIsPurchase := repeatedFITIDSuffix(a) == TransactionTypeDebit
+	bIsPurchase := repeatedFITIDSuffix(b) == TransactionTypeDebit
+	if aIsPurchase != bIsPurchase {
+		return aIsPurchase
+	}
+	if order := a.Amount.Abs().Cmp(b.Amount.Abs()); order != 0 {
+		return order > 0
+	}
+	if !a.DatePosted.Equal(b.DatePosted) {
+		return a.DatePosted.Before(b.DatePosted)
+	}
+	return a.Type+a.Name+a.Memo < b.Type+b.Name+b.Memo
+}
+
+func repeatedFITIDSuffix(tx OFXTransaction) string {
+	if strings.HasPrefix(strings.ToUpper(tx.Memo), "IOF ") {
+		return "iof"
+	}
+	return tx.Type
 }
 
 func (p *OFXParser) parseTransaction(block string) (OFXTransaction, error) {

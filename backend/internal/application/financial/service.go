@@ -569,7 +569,9 @@ type ImportOFXOutput struct {
 	PatternMatchedCount    int
 	SimilarityMatchedCount int
 	SuggestedCount         int
-	Transactions           []Transaction
+	// SkippedClosedMonthCount counts transactions left out because their month is closed.
+	SkippedClosedMonthCount int
+	Transactions            []Transaction
 }
 
 // ImportTransactionsFromOFX parses OFX data and imports transactions
@@ -623,20 +625,32 @@ func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOF
 
 	// Convert OFX transactions to repository insert params
 	insertParams := make([]insertTransactionParams, 0, len(ofxTransactions))
-	checkedMonths := make(map[[2]int]struct{})
+	// A card bill spans two calendar months, so a closed month must not block the open one.
+	monthIsClosed := make(map[[2]int]bool)
+	skippedClosedMonthCount := 0
 	for _, ofxTx := range ofxTransactions {
 		monthKey := [2]int{ofxTx.DatePosted.Year(), int(ofxTx.DatePosted.Month())}
-		if _, checked := checkedMonths[monthKey]; !checked {
-			if err := s.ensureMonthOpen(ctx, monthClosureParams{
+		closed, checked := monthIsClosed[monthKey]
+		if !checked {
+			err := s.ensureMonthOpen(ctx, monthClosureParams{
 				OrganizationID: params.OrganizationID,
 				Month:          monthKey[1],
 				Year:           monthKey[0],
-			}); err != nil {
+			})
+			if err != nil && !errors.Is(err, internalerrors.ErrMonthClosed) {
 				return ImportOFXOutput{}, err
 			}
-			checkedMonths[monthKey] = struct{}{}
+			closed = err != nil
+			monthIsClosed[monthKey] = closed
+		}
+		if closed {
+			skippedClosedMonthCount++
+			continue
 		}
 		insertParams = append(insertParams, ofxTx.ToInsertParams(params.AccountID))
+	}
+	if len(insertParams) == 0 {
+		return ImportOFXOutput{}, internalerrors.ErrMonthClosed
 	}
 
 	// Bulk insert with deduplication
@@ -649,7 +663,7 @@ func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOF
 
 	// Calculate statistics
 	importedCount := len(inserted)
-	duplicateCount := len(ofxTransactions) - importedCount
+	duplicateCount := len(insertParams) - importedCount
 
 	// Phase 1: Auto-match imported transactions using patterns (regex-based)
 	patternMatchedCount := 0
@@ -757,6 +771,7 @@ func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOF
 		"total_parsed", len(ofxTransactions),
 		"imported", importedCount,
 		"duplicates", duplicateCount,
+		"skipped_closed_month", skippedClosedMonthCount,
 		"pattern_matched", patternMatchedCount,
 		"similarity_matched", similarityMatchedCount,
 		"suggested", suggestedCount,
@@ -764,13 +779,14 @@ func (s *service) ImportTransactionsFromOFX(ctx context.Context, params ImportOF
 	)
 
 	return ImportOFXOutput{
-		ImportedCount:          importedCount,
-		DuplicateCount:         duplicateCount,
-		ErrorCount:             0,
-		PatternMatchedCount:    patternMatchedCount,
-		SimilarityMatchedCount: similarityMatchedCount,
-		SuggestedCount:         suggestedCount,
-		Transactions:           Transactions{}.FromModel(inserted),
+		ImportedCount:           importedCount,
+		DuplicateCount:          duplicateCount,
+		ErrorCount:              0,
+		PatternMatchedCount:     patternMatchedCount,
+		SimilarityMatchedCount:  similarityMatchedCount,
+		SuggestedCount:          suggestedCount,
+		SkippedClosedMonthCount: skippedClosedMonthCount,
+		Transactions:            Transactions{}.FromModel(inserted),
 	}, nil
 }
 

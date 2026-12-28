@@ -275,6 +275,7 @@ export default function TransactionList() {
     let totalDuplicates = 0;
     let totalSimilarityMatched = 0;
     let totalSuggested = 0;
+    let totalSkippedClosedMonth = 0;
     const failedFiles: string[] = [];
 
     for (const file of ofxFiles) {
@@ -321,10 +322,13 @@ export default function TransactionList() {
           result?.data?.suggested_count ??
           0;
 
+        const skippedClosedMonth = result?.data?.SkippedClosedMonthCount ?? 0;
+
         totalImported += typeof imported === 'number' ? imported : 0;
         totalDuplicates += typeof duplicates === 'number' ? duplicates : 0;
         totalSimilarityMatched += typeof similarityMatched === 'number' ? similarityMatched : 0;
         totalSuggested += typeof suggested === 'number' ? suggested : 0;
+        totalSkippedClosedMonth += typeof skippedClosedMonth === 'number' ? skippedClosedMonth : 0;
       } catch (err) {
         failedFiles.push(`${file.name}: ${err instanceof Error ? err.message : 'Erro desconhecido'}`);
       }
@@ -339,7 +343,8 @@ export default function TransactionList() {
       const filesText = ofxFiles.length > 1 ? `${ofxFiles.length} arquivos` : '1 arquivo';
       const autoClassifiedText = totalSimilarityMatched > 0 ? `, ${totalSimilarityMatched} já categorizadas` : '';
       const suggestedText = totalSuggested > 0 ? `, ${totalSuggested} com sugestão para revisar` : '';
-      setUploadSuccess(`${filesText}: ${totalImported} transações importadas (${totalDuplicates} duplicadas${autoClassifiedText}${suggestedText}).`);
+      const skippedClosedMonthText = totalSkippedClosedMonth > 0 ? `, ${totalSkippedClosedMonth} de meses fechados não importadas` : '';
+      setUploadSuccess(`${filesText}: ${totalImported} transações importadas (${totalDuplicates} duplicadas${autoClassifiedText}${suggestedText}${skippedClosedMonthText}).`);
       setTimeout(() => setUploadSuccess(null), 7000);
     }
 

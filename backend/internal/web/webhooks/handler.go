@@ -280,7 +280,7 @@ func (h *Handler) HandleEmailInbound(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Process each OFX attachment
-	var totalImported, totalDuplicates int
+	var totalImported, totalDuplicates, totalSkippedClosedMonth int
 	var importErrors []string
 
 	for _, att := range ofxAttachments {
@@ -314,6 +314,7 @@ func (h *Handler) HandleEmailInbound(w http.ResponseWriter, r *http.Request) {
 
 		totalImported += result.ImportedCount
 		totalDuplicates += result.DuplicateCount
+		totalSkippedClosedMonth += result.SkippedClosedMonthCount
 
 		h.logger.Info(ctx, "OFX import successful",
 			"filename", att.Filename,
@@ -323,7 +324,7 @@ func (h *Handler) HandleEmailInbound(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Send confirmation email to the user's registered email
-	h.sendConfirmationEmail(ctx, userEmail, targetAccount.Name, totalImported, totalDuplicates, importErrors)
+	h.sendConfirmationEmail(ctx, userEmail, targetAccount.Name, totalImported, totalDuplicates, totalSkippedClosedMonth, importErrors)
 
 	responses.NewSuccess(EmailInboundResponse{
 		Success:        true,
@@ -482,11 +483,14 @@ func (h *Handler) downloadFile(ctx context.Context, url string) ([]byte, error) 
 }
 
 // sendConfirmationEmail sends a confirmation email to the user
-func (h *Handler) sendConfirmationEmail(ctx context.Context, toEmail, accountName string, imported, duplicates int, importErrors []string) {
+func (h *Handler) sendConfirmationEmail(ctx context.Context, toEmail, accountName string, imported, duplicates, skippedClosedMonth int, importErrors []string) {
 	var body strings.Builder
 	body.WriteString(fmt.Sprintf("Importacao de transacoes concluida para a conta '%s'.\n\n", accountName))
 	body.WriteString(fmt.Sprintf("Transacoes importadas: %d\n", imported))
 	body.WriteString(fmt.Sprintf("Transacoes duplicadas (ignoradas): %d\n", duplicates))
+	if skippedClosedMonth > 0 {
+		body.WriteString(fmt.Sprintf("Transacoes de meses fechados (nao importadas): %d\n", skippedClosedMonth))
+	}
 
 	if len(importErrors) > 0 {
 		body.WriteString("\nErros:\n")
